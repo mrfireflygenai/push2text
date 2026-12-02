@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use crate::{HotkeyBackend, HotkeyMode, PlatformError};
 
-/// Detected Linux/OS display server protocol.
+/// Detected OS display server / windowing backend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DisplayServer {
     X11,
     Wayland,
+    Windows,
+    MacOS,
     Unknown,
 }
 
@@ -30,7 +32,15 @@ pub fn detect_display_server() -> DisplayServer {
         }
         DisplayServer::Unknown
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    {
+        DisplayServer::Windows
+    }
+    #[cfg(target_os = "macos")]
+    {
+        DisplayServer::MacOS
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
     {
         DisplayServer::Unknown
     }
@@ -142,6 +152,9 @@ pub struct X11HotkeyWatcher {
     worker: Option<JoinHandle<()>>,
     active_shortcut: Option<String>,
 }
+
+/// Cross-platform alias for the global hotkey watcher backend.
+pub type GlobalHotkeyWatcher = X11HotkeyWatcher;
 
 impl X11HotkeyWatcher {
     pub fn new(callback: impl Fn(HotkeyEvent) + Send + Sync + 'static) -> Self {
@@ -311,12 +324,244 @@ fn modifier_mask_from_tokens(tokens: &[KeyToken]) -> x11rb::protocol::xproto::Mo
     mask
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Map a normalized [`KeyToken`] to Windows Win32 virtual-key (`VK_*`) codes.
+pub fn token_win_vkeys(token: KeyToken) -> Vec<i32> {
+    match token {
+        KeyToken::Ctrl => vec![0xA2, 0xA3],     // VK_LCONTROL, VK_RCONTROL
+        KeyToken::Shift => vec![0xA0, 0xA1],    // VK_LSHIFT, VK_RSHIFT
+        KeyToken::Alt => vec![0xA4, 0xA5],      // VK_LMENU, VK_RMENU
+        KeyToken::LeftAlt => vec![0xA4],        // VK_LMENU
+        KeyToken::RightAlt => vec![0xA5],       // VK_RMENU
+        KeyToken::Super => vec![0x5B, 0x5C],    // VK_LWIN, VK_RWIN
+        KeyToken::Space => vec![0x20],          // VK_SPACE
+        KeyToken::Pause => vec![0x13],          // VK_PAUSE
+        KeyToken::FnKey(n) => vec![0x6F + i32::from(n)], // VK_F1=0x70 .. VK_F12=0x7B
+        KeyToken::Letter(ch) => vec![ch.to_ascii_uppercase() as i32],
+    }
+}
+
+/// Map a normalized [`KeyToken`] to macOS Carbon/Quartz virtual keycodes (`kVK_*`).
+pub fn token_macos_keycodes(token: KeyToken) -> Vec<u16> {
+    const FN_CODES: [u16; 12] = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111];
+    match token {
+        KeyToken::Ctrl => vec![59, 62],  // kVK_Control, kVK_RightControl
+        KeyToken::Shift => vec![56, 60], // kVK_Shift, kVK_RightShift
+        KeyToken::Alt => vec![58, 61],   // kVK_Option, kVK_RightOption
+        KeyToken::LeftAlt => vec![58],   // kVK_Option
+        KeyToken::RightAlt => vec![61],  // kVK_RightOption
+        KeyToken::Super => vec![55, 54], // kVK_Command, kVK_RightCommand
+        KeyToken::Space => vec![49],     // kVK_Space
+        KeyToken::Pause => vec![113],    // kVK_F15 / Pause
+        KeyToken::FnKey(n) => {
+            if (1..=12).contains(&n) {
+                vec![FN_CODES[(n - 1) as usize]]
+            } else {
+                Vec::new()
+            }
+        }
+        KeyToken::Letter(ch) => match ch.to_ascii_uppercase() {
+            'A' => vec![0],
+            'S' => vec![1],
+            'D' => vec![2],
+            'F' => vec![3],
+            'H' => vec![4],
+            'G' => vec![5],
+            'Z' => vec![6],
+            'X' => vec![7],
+            'C' => vec![8],
+            'V' => vec![9],
+            'B' => vec![11],
+            'Q' => vec![12],
+            'W' => vec![13],
+            'E' => vec![14],
+            'R' => vec![15],
+            'Y' => vec![16],
+            'T' => vec![17],
+            'O' => vec![31],
+            'U' => vec![32],
+            'I' => vec![34],
+            'P' => vec![35],
+            'L' => vec![37],
+            'J' => vec![38],
+            'K' => vec![40],
+            'N' => vec![45],
+            'M' => vec![46],
+            _ => Vec::new(),
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl HotkeyBackend for X11HotkeyWatcher {
+    fn register(&mut self, shortcut: &str, mode: HotkeyMode) -> Result<(), PlatformError> {
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetAsyncKeyState(v_key: i32) -> i16;
+        }
+
+        self.unregister()?;
+        let tokens = parse_shortcut(shortcut)?;
+        let groups: Vec<Vec<i32>> = tokens.iter().copied().map(token_win_vkeys).collect();
+        if groups.iter().any(|g| g.is_empty()) {
+            return Err(PlatformError::new(format!(
+                "unsupported shortcut on Windows: {shortcut}"
+            )));
+        }
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop_flag);
+        let cb_clone = Arc::clone(&self.callback);
+
+        let handle = thread::Builder::new()
+            .name("push2text-win-hotkey".to_string())
+            .spawn(move || {
+                let mut prev_pressed = false;
+                let mut toggle_recording = false;
+
+                while !stop_clone.load(Ordering::Relaxed) {
+                    let is_pressed = groups.iter().all(|codes| {
+                        codes.iter().any(|&vk| {
+                            // SAFETY: GetAsyncKeyState only checks the key-down state of our target VK.
+                            let state = unsafe { GetAsyncKeyState(vk) };
+                            (state as u16 & 0x8000) != 0
+                        })
+                    });
+
+                    if is_pressed != prev_pressed {
+                        prev_pressed = is_pressed;
+                        match mode {
+                            HotkeyMode::PushToTalk => {
+                                if is_pressed {
+                                    cb_clone(HotkeyEvent::StartRecording);
+                                } else {
+                                    cb_clone(HotkeyEvent::StopRecording);
+                                }
+                            }
+                            HotkeyMode::Toggle => {
+                                if is_pressed {
+                                    toggle_recording = !toggle_recording;
+                                    if toggle_recording {
+                                        cb_clone(HotkeyEvent::StartRecording);
+                                    } else {
+                                        cb_clone(HotkeyEvent::StopRecording);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    thread::sleep(Duration::from_millis(15));
+                }
+            })
+            .map_err(|e| PlatformError::new(format!("failed to spawn Windows hotkey thread: {e}")))?;
+
+        self.stop_flag = stop_flag;
+        self.worker = Some(handle);
+        self.active_shortcut = Some(shortcut.to_string());
+        Ok(())
+    }
+
+    fn unregister(&mut self) -> Result<(), PlatformError> {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+        self.active_shortcut = None;
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl HotkeyBackend for X11HotkeyWatcher {
+    fn register(&mut self, shortcut: &str, mode: HotkeyMode) -> Result<(), PlatformError> {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        extern "C" {
+            fn CGEventSourceKeyState(state_id: i32, key: u16) -> bool;
+        }
+        const K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE: i32 = 0;
+
+        self.unregister()?;
+        let tokens = parse_shortcut(shortcut)?;
+        let groups: Vec<Vec<u16>> = tokens.iter().copied().map(token_macos_keycodes).collect();
+        if groups.iter().any(|g| g.is_empty()) {
+            return Err(PlatformError::new(format!(
+                "unsupported shortcut on macOS: {shortcut}"
+            )));
+        }
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop_flag);
+        let cb_clone = Arc::clone(&self.callback);
+
+        let handle = thread::Builder::new()
+            .name("push2text-macos-hotkey".to_string())
+            .spawn(move || {
+                let mut prev_pressed = false;
+                let mut toggle_recording = false;
+
+                while !stop_clone.load(Ordering::Relaxed) {
+                    let is_pressed = groups.iter().all(|codes| {
+                        codes.iter().any(|&kc| {
+                            // SAFETY: CGEventSourceKeyState inspects only the configured hotkey state.
+                            unsafe {
+                                CGEventSourceKeyState(
+                                    K_CG_EVENT_SOURCE_STATE_COMBINED_SESSION_STATE,
+                                    kc,
+                                )
+                            }
+                        })
+                    });
+
+                    if is_pressed != prev_pressed {
+                        prev_pressed = is_pressed;
+                        match mode {
+                            HotkeyMode::PushToTalk => {
+                                if is_pressed {
+                                    cb_clone(HotkeyEvent::StartRecording);
+                                } else {
+                                    cb_clone(HotkeyEvent::StopRecording);
+                                }
+                            }
+                            HotkeyMode::Toggle => {
+                                if is_pressed {
+                                    toggle_recording = !toggle_recording;
+                                    if toggle_recording {
+                                        cb_clone(HotkeyEvent::StartRecording);
+                                    } else {
+                                        cb_clone(HotkeyEvent::StopRecording);
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    thread::sleep(Duration::from_millis(15));
+                }
+            })
+            .map_err(|e| PlatformError::new(format!("failed to spawn macOS hotkey thread: {e}")))?;
+
+        self.stop_flag = stop_flag;
+        self.worker = Some(handle);
+        self.active_shortcut = Some(shortcut.to_string());
+        Ok(())
+    }
+
+    fn unregister(&mut self) -> Result<(), PlatformError> {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.worker.take() {
+            let _ = handle.join();
+        }
+        self.active_shortcut = None;
+        Ok(())
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 impl HotkeyBackend for X11HotkeyWatcher {
     fn register(&mut self, shortcut: &str, _mode: HotkeyMode) -> Result<(), PlatformError> {
         let _ = parse_shortcut(shortcut)?;
         Err(PlatformError::new(
-            "global hotkey backend is not yet implemented on this OS (planned for Phase 4)",
+            "global hotkey backend is not supported on this OS",
         ))
     }
 
@@ -423,5 +668,22 @@ mod tests {
             split_modifiers_and_trigger(&combo),
             (vec![KeyToken::Ctrl, KeyToken::Shift], KeyToken::Space)
         );
+    }
+
+    #[test]
+    fn maps_windows_and_macos_keycodes() {
+        assert_eq!(token_win_vkeys(KeyToken::RightAlt), vec![0xA5]);
+        assert_eq!(token_win_vkeys(KeyToken::Space), vec![0x20]);
+        assert_eq!(token_win_vkeys(KeyToken::FnKey(8)), vec![0x77]);
+        assert_eq!(token_win_vkeys(KeyToken::Letter('v')), vec![0x56]);
+
+        assert_eq!(token_macos_keycodes(KeyToken::RightAlt), vec![61]);
+        assert_eq!(token_macos_keycodes(KeyToken::Space), vec![49]);
+        assert_eq!(token_macos_keycodes(KeyToken::FnKey(1)), vec![122]);
+        assert_eq!(token_macos_keycodes(KeyToken::FnKey(8)), vec![100]);
+        assert_eq!(token_macos_keycodes(KeyToken::FnKey(12)), vec![111]);
+        for ch in 'A'..='Z' {
+            assert_eq!(token_macos_keycodes(KeyToken::Letter(ch)).len(), 1);
+        }
     }
 }

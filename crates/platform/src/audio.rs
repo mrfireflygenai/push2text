@@ -1,7 +1,9 @@
 //! Audio input capture (native PipeWire on Linux when available, `cpal` fallback),
 //! 16 kHz resampling, and synthesized feedback chimes.
 
+#[cfg(target_os = "linux")]
 use std::io::{Read, Write};
+#[cfg(target_os = "linux")]
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -118,6 +120,7 @@ pub fn parse_pactl_sources(
     devices
 }
 
+#[cfg(target_os = "linux")]
 fn command_exists(bin: &str) -> bool {
     let Some(path_var) = std::env::var_os("PATH") else {
         return false;
@@ -165,6 +168,7 @@ fn list_pipewire_devices() -> Option<Vec<AudioDeviceInfo>> {
 
 /// Cross-platform microphone input (native PipeWire on Linux when available, `cpal` fallback).
 pub struct CpalAudioInput {
+    #[cfg(target_os = "linux")]
     pw_child: Option<Child>,
     capture_thread: Option<JoinHandle<()>>,
     stop_flag: Arc<AtomicBool>,
@@ -182,6 +186,7 @@ impl Default for CpalAudioInput {
 impl CpalAudioInput {
     pub fn new() -> Self {
         Self {
+            #[cfg(target_os = "linux")]
             pw_child: None,
             capture_thread: None,
             stop_flag: Arc::new(AtomicBool::new(false)),
@@ -192,18 +197,16 @@ impl CpalAudioInput {
     }
 
     fn cleanup_active(&mut self) {
+        #[cfg(target_os = "linux")]
         if let Some(mut child) = self.pw_child.take() {
-            #[cfg(unix)]
-            {
-                let pid = child.id().to_string();
-                let _ = Command::new("kill").args(["-INT", &pid]).status();
-                let deadline = std::time::Instant::now() + Duration::from_millis(300);
-                while std::time::Instant::now() < deadline {
-                    if let Ok(Some(_)) = child.try_wait() {
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(15));
+            let pid = child.id().to_string();
+            let _ = Command::new("kill").args(["-INT", &pid]).status();
+            let deadline = std::time::Instant::now() + Duration::from_millis(300);
+            while std::time::Instant::now() < deadline {
+                if let Ok(Some(_)) = child.try_wait() {
+                    break;
                 }
+                thread::sleep(Duration::from_millis(15));
             }
             if child.try_wait().ok().flatten().is_none() {
                 let _ = child.kill();
@@ -217,6 +220,7 @@ impl CpalAudioInput {
         self.rms_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
     }
 
+    #[cfg(target_os = "linux")]
     fn start_pipewire_capture(&mut self, device_id: Option<&str>) -> Result<(), PlatformError> {
         let mut cmd = Command::new("pw-record");
         cmd.args([
@@ -544,6 +548,7 @@ impl AudioInput for CpalAudioInput {
     }
 
     fn stop_capture(&mut self) -> Result<Vec<f32>, PlatformError> {
+        #[cfg(target_os = "linux")]
         if self.pw_child.is_some() {
             // Allow the final spoken syllable and PipeWire audio block to flush into stdout.
             thread::sleep(Duration::from_millis(120));

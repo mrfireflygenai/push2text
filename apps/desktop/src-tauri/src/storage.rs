@@ -239,6 +239,7 @@ fn discover_model_dir_with(
         candidates.push(dir.join("resources/models/asr"));
         candidates.push(dir.join("../share/push2text/models/asr"));
         candidates.push(dir.join("../lib/push2text/models/asr"));
+        candidates.push(dir.join("../Resources/models/asr"));
     }
     if let Some(data) = data_dir {
         candidates.push(data.join("models/asr"));
@@ -297,6 +298,7 @@ fn discover_vad_path_with(
         candidates.push(dir.join("resources/models/vad/silero_vad.onnx"));
         candidates.push(dir.join("../share/push2text/models/vad/silero_vad.onnx"));
         candidates.push(dir.join("../lib/push2text/models/vad/silero_vad.onnx"));
+        candidates.push(dir.join("../Resources/models/vad/silero_vad.onnx"));
     }
     if let Some(data) = data_dir {
         candidates.push(data.join("models/vad/silero_vad.onnx"));
@@ -315,6 +317,13 @@ fn discover_vad_path_with(
     String::new()
 }
 
+#[cfg(target_os = "windows")]
+const ORT_LIB_NAME: &str = "onnxruntime.dll";
+#[cfg(target_os = "macos")]
+const ORT_LIB_NAME: &str = "libonnxruntime.dylib";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+const ORT_LIB_NAME: &str = "libonnxruntime.so";
+
 fn discover_default_ort_path() -> String {
     let env_val = std::env::var("ORT_DYLIB_PATH").ok();
     let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
@@ -329,6 +338,7 @@ fn discover_default_ort_path() -> String {
         appdir.as_deref(),
         exe_dir.as_deref(),
         data_dir.as_deref(),
+        ORT_LIB_NAME,
     )
 }
 
@@ -337,6 +347,7 @@ fn discover_ort_path_with(
     appdir: Option<&Path>,
     exe_dir: Option<&Path>,
     data_dir: Option<&Path>,
+    ort_lib_name: &str,
 ) -> String {
     if let Some(val) = env_val {
         let trimmed = val.trim();
@@ -347,22 +358,25 @@ fn discover_ort_path_with(
 
     let mut candidates = Vec::new();
     if let Some(root) = appdir {
-        candidates.push(root.join("usr/lib/push2text/libonnxruntime.so"));
-        candidates.push(root.join("usr/lib/libonnxruntime.so"));
+        candidates.push(root.join("usr/lib/push2text").join(ort_lib_name));
+        candidates.push(root.join("usr/lib").join(ort_lib_name));
     }
     if let Some(dir) = exe_dir {
-        candidates.push(dir.join("libonnxruntime.so"));
-        candidates.push(dir.join("../lib/push2text/libonnxruntime.so"));
-        candidates.push(dir.join("../lib/libonnxruntime.so"));
+        candidates.push(dir.join(ort_lib_name));
+        candidates.push(dir.join("resources").join(ort_lib_name));
+        candidates.push(dir.join("../lib/push2text").join(ort_lib_name));
+        candidates.push(dir.join("../lib").join(ort_lib_name));
+        candidates.push(dir.join("../Frameworks").join(ort_lib_name));
+        candidates.push(dir.join("../Resources").join(ort_lib_name));
     }
     if let Some(data) = data_dir {
-        candidates.push(data.join("libonnxruntime.so"));
+        candidates.push(data.join(ort_lib_name));
     }
     #[cfg(target_os = "linux")]
     {
-        candidates.push(PathBuf::from("/usr/lib/push2text/libonnxruntime.so"));
-        candidates.push(PathBuf::from("/usr/local/lib/libonnxruntime.so"));
-        candidates.push(PathBuf::from("/usr/lib/libonnxruntime.so"));
+        candidates.push(PathBuf::from("/usr/lib/push2text").join(ort_lib_name));
+        candidates.push(PathBuf::from("/usr/local/lib").join(ort_lib_name));
+        candidates.push(PathBuf::from("/usr/lib").join(ort_lib_name));
     }
 
     for candidate in candidates {
@@ -412,7 +426,7 @@ mod tests {
             vad_onnx.to_string_lossy()
         );
         assert_eq!(
-            discover_ort_path_with(None, Some(&root), None, None),
+            discover_ort_path_with(None, Some(&root), None, None, "libonnxruntime.so"),
             ort_so.to_string_lossy()
         );
 
@@ -423,8 +437,84 @@ mod tests {
         let resolved_vad = discover_vad_path_with(None, None, Some(&exe_dir), None);
         assert_eq!(fs::canonicalize(resolved_vad).unwrap(), fs::canonicalize(&vad_onnx).unwrap());
 
-        let resolved_ort = discover_ort_path_with(None, None, Some(&exe_dir), None);
+        let resolved_ort =
+            discover_ort_path_with(None, None, Some(&exe_dir), None, "libonnxruntime.so");
         assert_eq!(fs::canonicalize(resolved_ort).unwrap(), fs::canonicalize(&ort_so).unwrap());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn discovers_macos_and_windows_bundle_assets() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("push2text-multi-os-test-{nanos}"));
+
+        // macOS .app layout
+        let mac_exe = root.join("Push2Text.app/Contents/MacOS");
+        let mac_asr = root.join("Push2Text.app/Contents/Resources/models/asr");
+        let mac_vad = root.join("Push2Text.app/Contents/Resources/models/vad");
+        let mac_fw = root.join("Push2Text.app/Contents/Frameworks");
+        fs::create_dir_all(&mac_exe).unwrap();
+        fs::create_dir_all(&mac_asr).unwrap();
+        fs::create_dir_all(&mac_vad).unwrap();
+        fs::create_dir_all(&mac_fw).unwrap();
+        fs::write(mac_asr.join("model.onnx"), b"mac-asr").unwrap();
+        fs::write(mac_vad.join("silero_vad.onnx"), b"mac-vad").unwrap();
+        fs::write(mac_fw.join("libonnxruntime.dylib"), b"mac-ort").unwrap();
+
+        assert_eq!(
+            fs::canonicalize(discover_model_dir_with(None, None, Some(&mac_exe), None)).unwrap(),
+            fs::canonicalize(&mac_asr).unwrap()
+        );
+        assert_eq!(
+            fs::canonicalize(discover_vad_path_with(None, None, Some(&mac_exe), None)).unwrap(),
+            fs::canonicalize(mac_vad.join("silero_vad.onnx")).unwrap()
+        );
+        assert_eq!(
+            fs::canonicalize(discover_ort_path_with(
+                None,
+                None,
+                Some(&mac_exe),
+                None,
+                "libonnxruntime.dylib"
+            ))
+            .unwrap(),
+            fs::canonicalize(mac_fw.join("libonnxruntime.dylib")).unwrap()
+        );
+
+        // Windows portable / installed layout
+        let win_exe = root.join("win-app");
+        let win_asr = win_exe.join("resources/models/asr");
+        let win_vad = win_exe.join("resources/models/vad");
+        let win_res = win_exe.join("resources");
+        fs::create_dir_all(&win_asr).unwrap();
+        fs::create_dir_all(&win_vad).unwrap();
+        fs::write(win_asr.join("model.onnx"), b"win-asr").unwrap();
+        fs::write(win_vad.join("silero_vad.onnx"), b"win-vad").unwrap();
+        fs::write(win_res.join("onnxruntime.dll"), b"win-ort").unwrap();
+
+        assert_eq!(
+            fs::canonicalize(discover_model_dir_with(None, None, Some(&win_exe), None)).unwrap(),
+            fs::canonicalize(&win_asr).unwrap()
+        );
+        assert_eq!(
+            fs::canonicalize(discover_vad_path_with(None, None, Some(&win_exe), None)).unwrap(),
+            fs::canonicalize(win_vad.join("silero_vad.onnx")).unwrap()
+        );
+        assert_eq!(
+            fs::canonicalize(discover_ort_path_with(
+                None,
+                None,
+                Some(&win_exe),
+                None,
+                "onnxruntime.dll"
+            ))
+            .unwrap(),
+            fs::canonicalize(win_res.join("onnxruntime.dll")).unwrap()
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

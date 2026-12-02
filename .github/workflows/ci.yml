@@ -74,3 +74,76 @@ jobs:
             echo "ERROR: Personal home directory path committed to git!" >&2
             exit 1
           fi
+
+  windows-ci:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Verify zero outbound network/TLS crates in desktop Windows build
+        shell: pwsh
+        run: |
+          $matches = cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -e normal | Select-String -Pattern "reqwest|hyper|ureq|surf|curl|isahc|attohttpc|native-tls|rustls|openssl"
+          if ($matches) {
+            Write-Error "Forbidden network/TLS crate detected: $matches"
+            exit 1
+          }
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Run desktop unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check desktop release binary with custom-protocol
+        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --release --features custom-protocol
+
+  macos-ci:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Verify zero outbound network/TLS crates in desktop macOS build
+        run: |
+          if cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -e normal \
+            | grep -E "reqwest|hyper|ureq|surf|curl|isahc|attohttpc|native-tls|rustls|openssl"; then
+            echo "ERROR: Forbidden network/TLS crate detected in macOS runtime dependency tree!" >&2
+            exit 1
+          fi
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Run desktop unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check desktop release binary with custom-protocol
+        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --release --features custom-protocol

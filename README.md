@@ -37,17 +37,19 @@ push2text/
 * [x] **Фаза 1:** Ядро `crates/asr-core` (ONNX Runtime, HTK Mel, Silero VAD, CTC, валидация ONNX, тесты)
 * [x] **Фаза 2:** Desktop MVP для Linux (X11): PipeWire-захват звука, PTT/Toggle хоткеи, безопасная вставка, трей, оверлей, настройки, история, помощь
 * [x] **Фаза 3:** Wayland (`--toggle` Unix-сокет IPC, `wl-clipboard`/`ydotool`/`wtype`), clean-room экспорт моделей, профиль AppArmor, `.deb` упаковка, CI и `strace`-аудит трафика
-* [ ] **Фаза 4:** Портирование на Windows и macOS + CI-сборка установщиков
+* [x] **Фаза 4:** Портирование на Windows и macOS (`SendInput`/`GetAsyncKeyState`/`HKCU Run`, `CGEvent`/`Accessibility`/`LaunchAgent`, `Info.plist`, скрипты сборки NSIS/MSI/DMG и 3-OS CI-матрица)
 * [ ] **Фаза 5:** Мобильная системная клавиатура `Push2Text Keyboard` (Android / iOS) через `UniFFI`
 
-## Использование на Linux (X11 и Wayland)
+## Использование на Linux, Windows и macOS
 
-* **X11:** глобальный хоткей (по умолчанию `RightAlt`, можно выбрать `F8`, `F9`, `Ctrl+Space` и др.) и вставка работают «из коробки».
-* **Wayland:** назначьте системную горячую клавишу в настройках композитора (GNOME, KDE, Sway, Hyprland) на команду:
+* **Linux (X11):** глобальный хоткей (по умолчанию `RightAlt`, можно выбрать `F8`, `F9`, `Ctrl+Space` и др.) и вставка работают «из коробки».
+* **Linux (Wayland):** назначьте системную горячую клавишу в настройках композитора (GNOME, KDE, Sway, Hyprland) на команду:
   ```bash
   push2text-desktop --toggle
   ```
   Команда отправляет сигнал работающему процессу через локальный Unix-сокет `$XDG_RUNTIME_DIR/push2text.sock` (права `0600`, без сети). Для автовставки на Wayland установите `wl-clipboard` (`wl-copy`, `wl-paste`) и `ydotool` (или `wtype`).
+* **Windows (10/11):** глобальные хоткеи (`GetAsyncKeyState`), вставка (`Ctrl+V` через `SendInput`), WASAPI-захват звука и автозапуск (`HKCU\...\Run`). Сборка установщиков (`.exe`/`.msi`): `scripts\package_windows.ps1`.
+* **macOS (12+):** глобальные хоткеи (`CGEventSourceKeyState`), вставка (`Cmd+V` через `CGEvent`), LaunchAgent автозапуск и описание микрофона в `Info.plist`. При первом запуске выдайте разрешения **Микрофон** и **Универсальный доступ (Accessibility)**. Сборка `.dmg`/`.app`: `./scripts/package_macos.sh`.
 
 ## Сборка и проверка приватности
 

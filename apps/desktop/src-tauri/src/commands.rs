@@ -219,6 +219,8 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     let ds = match detect_display_server() {
         DisplayServer::X11 => "X11",
         DisplayServer::Wayland => "Wayland",
+        DisplayServer::Windows => "Win32",
+        DisplayServer::MacOS => "Quartz",
         DisplayServer::Unknown => "Unknown",
     };
 
@@ -393,6 +395,21 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
                 "wl-copy/wl-paste: {}, ввод: {driver}",
                 if has_clip { "OK" } else { "не найдены (wl-clipboard)" }
             ),
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let trusted = platform::is_accessibility_trusted();
+        checks.push(DiagnosticCheck {
+            id: "accessibility".to_string(),
+            label: "Универсальный доступ (macOS)".to_string(),
+            status: if trusted { "ok" } else { "warn" }.to_string(),
+            detail: if trusted {
+                "Разрешение Accessibility выдано".to_string()
+            } else {
+                "Включите Push2Text в Системных настройках -> Конфиденциальность -> Универсальный доступ".to_string()
+            },
         });
     }
 

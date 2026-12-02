@@ -40,11 +40,19 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["deb", "appimage"],
+    "targets": "all",
     "category": "Utility",
     "license": "MIT",
     "shortDescription": "100% offline zero-network voice-to-text dictation",
     "longDescription": "Push2Text is a 100% offline voice-to-text dictation app powered by GigaAM-v4 (ONNX INT8, CPU) and Silero VAD with zero network dependencies.",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "skip"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    },
     "linux": {
       "deb": {
         "section": "utils",
@@ -60,7 +68,9 @@
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
-      "icons/icon.png"
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
     ]
   }
 }

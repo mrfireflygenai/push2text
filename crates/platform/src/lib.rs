@@ -10,10 +10,12 @@ use std::fmt;
 pub use audio::{play_feedback_tone, resample_to_16k, CpalAudioInput, TARGET_SAMPLE_RATE};
 pub use autostart::OsAutostart;
 pub use hotkey::{
-    detect_display_server, parse_shortcut, DisplayServer, HotkeyEvent, KeyToken, X11HotkeyWatcher,
+    detect_display_server, parse_shortcut, DisplayServer, GlobalHotkeyWatcher, HotkeyEvent,
+    KeyToken, X11HotkeyWatcher,
 };
 pub use paste::{
-    is_terminal_wm_class, probe_wayland_paste_tools, SystemTextInjector, WaylandPasteTools,
+    is_accessibility_trusted, is_terminal_wm_class, probe_wayland_paste_tools,
+    SystemTextInjector, WaylandPasteTools,
 };
 
 /// Error returned by platform adapters.

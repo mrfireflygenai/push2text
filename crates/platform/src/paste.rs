@@ -8,8 +8,27 @@ use std::time::Duration;
 
 use arboard::Clipboard;
 
+#[cfg(target_os = "linux")]
 use crate::hotkey::{detect_display_server, DisplayServer};
 use crate::{PasteOptions, PlatformError, TextInjector};
+
+/// Return `true` if macOS Accessibility trust is granted for sending paste keystrokes.
+/// Always returns `true` on Linux and Windows.
+pub fn is_accessibility_trusted() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        #[link(name = "ApplicationServices", kind = "framework")]
+        extern "C" {
+            fn AXIsProcessTrusted() -> bool;
+        }
+        // SAFETY: Queries OS process Accessibility trust boolean with no arguments.
+        unsafe { AXIsProcessTrusted() }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        true
+    }
+}
 
 /// Availability summary of external Wayland clipboard and paste helpers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -496,10 +515,151 @@ fn find_keycode_for_keysym<C: x11rb::connection::Connection>(
     )))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WinMouseInput {
+    dx: i32,
+    dy: i32,
+    mouse_data: u32,
+    dw_flags: u32,
+    time: u32,
+    dw_extra_info: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct WinKeybdInput {
+    w_vk: u16,
+    w_scan: u16,
+    dw_flags: u32,
+    time: u32,
+    dw_extra_info: usize,
+}
+
+#[repr(C)]
+union WinInputUnion {
+    _mi: WinMouseInput,
+    ki: WinKeybdInput,
+}
+
+#[repr(C)]
+struct WinInput {
+    input_type: u32,
+    u: WinInputUnion,
+}
+
+#[allow(dead_code)]
+fn win_kbd_input(vk: u16, flags: u32) -> WinInput {
+    WinInput {
+        input_type: 1, // INPUT_KEYBOARD
+        u: WinInputUnion {
+            ki: WinKeybdInput {
+                w_vk: vk,
+                w_scan: 0,
+                dw_flags: flags,
+                time: 0,
+                dw_extra_info: 0,
+            },
+        },
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendInput(c_inputs: u32, p_inputs: *const WinInput, cb_size: i32) -> u32;
+    }
+
+    const VK_CONTROL: u16 = 0x11;
+    const VK_V: u16 = 0x56;
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+    let inputs = [
+        win_kbd_input(VK_CONTROL, 0),
+        win_kbd_input(VK_V, 0),
+        win_kbd_input(VK_V, KEYEVENTF_KEYUP),
+        win_kbd_input(VK_CONTROL, KEYEVENTF_KEYUP),
+    ];
+
+    // SAFETY: `inputs` is a valid contiguous array of 4 `WinInput` structs matching Win32 `INPUT`.
+    let sent = unsafe {
+        SendInput(
+            inputs.len() as u32,
+            inputs.as_ptr(),
+            std::mem::size_of::<WinInput>() as i32,
+        )
+    };
+    if sent != inputs.len() as u32 {
+        return Err(PlatformError::new(format!(
+            "Win32 SendInput sent {sent}/{} keyboard events",
+            inputs.len()
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
+    use std::ffi::c_void;
+
+    if !is_accessibility_trusted() {
+        return Err(PlatformError::new(
+            "Accessibility permission required on macOS: System Settings -> Privacy & Security -> Accessibility -> Push2Text",
+        ));
+    }
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreateKeyboardEvent(
+            source: *const c_void,
+            virtual_key: u16,
+            key_down: bool,
+        ) -> *mut c_void;
+        fn CGEventSetFlags(event: *mut c_void, flags: u64);
+        fn CGEventPost(tap: u32, event: *mut c_void);
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const c_void);
+    }
+
+    const K_VK_ANSI_V: u16 = 9;
+    const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    const K_CG_HID_EVENT_TAP: u32 = 0;
+
+    // SAFETY: Creates, flags, posts, and releases valid CoreGraphics keyboard events on trusted macOS session.
+    unsafe {
+        let down = CGEventCreateKeyboardEvent(std::ptr::null(), K_VK_ANSI_V, true);
+        let up = CGEventCreateKeyboardEvent(std::ptr::null(), K_VK_ANSI_V, false);
+        if down.is_null() || up.is_null() {
+            if !down.is_null() {
+                CFRelease(down);
+            }
+            if !up.is_null() {
+                CFRelease(up);
+            }
+            return Err(PlatformError::new(
+                "failed to create CoreGraphics Cmd+V paste event",
+            ));
+        }
+
+        CGEventSetFlags(down, K_CG_EVENT_FLAG_MASK_COMMAND);
+        CGEventSetFlags(up, K_CG_EVENT_FLAG_MASK_COMMAND);
+        CGEventPost(K_CG_HID_EVENT_TAP, down);
+        CGEventPost(K_CG_HID_EVENT_TAP, up);
+        CFRelease(down);
+        CFRelease(up);
+    }
+
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
     Err(PlatformError::new(
-        "paste shortcut simulation is not yet implemented on this OS (planned for Phase 4)",
+        "paste shortcut simulation is not supported on this OS",
     ))
 }
 
@@ -549,5 +709,17 @@ mod tests {
         assert!(!command_exists("push2text_nonexistent_binary_xyz_123"));
         #[cfg(unix)]
         assert!(command_exists("sh"));
+    }
+
+    #[test]
+    fn win32_input_struct_matches_abi_size() {
+        let expected = if cfg!(target_pointer_width = "64") {
+            40
+        } else {
+            28
+        };
+        assert_eq!(std::mem::size_of::<WinInput>(), expected);
+        let inp = win_kbd_input(0x56, 0);
+        assert_eq!(inp.input_type, 1);
     }
 }
