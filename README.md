@@ -73,7 +73,7 @@ sudo apparmor_parser -r /etc/apparmor.d/usr.bin.push2text-desktop
 strace -f -e trace=network push2text-desktop
 ```
 
-Подробнее см. в [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) и [scripts/README.md](scripts/README.md).
+Подробнее см. в [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md), [docs/PRODUCT_SPEC.md](docs/PRODUCT_SPEC.md) и [scripts/README.md](scripts/README.md).
 
 ## Лицензия
 

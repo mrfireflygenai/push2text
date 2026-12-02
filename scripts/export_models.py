@@ -3,7 +3,7 @@
 
 Reproducibly prepares:
   1. GigaAM-v4 ASR (ONNX dynamic INT8: model.onnx, model.weights, vocab.txt, config.yaml)
-     from upstream https://github.com/salute-developers/GigaAM / ai-sage/GigaAM-v4.
+     from upstream https://github.com/salute-developers/GigaAM.
   2. Silero VAD v5.1.2 (silero_vad.onnx) from https://github.com/snakers4/silero-vad
      with mandatory SHA-256 verification.
 """
@@ -11,7 +11,9 @@ Reproducibly prepares:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
+import inspect
 import os
 import shutil
 import sys
@@ -46,7 +48,6 @@ def verify_external_data_safe(onnx_path: Path) -> list[str]:
     try:
         import onnx  # type: ignore
     except ImportError:
-        # Lightweight check without python-onnx: require model.weights alongside model.onnx if present.
         weights = onnx_path.parent / "model.weights"
         return ["model.weights"] if weights.is_file() else []
 
@@ -83,27 +84,27 @@ def verify_external_data_safe(onnx_path: Path) -> list[str]:
 
 
 def _extract_vocab(model) -> list[str]:
-    """Extract ordered CTC vocabulary tokens plus blank token for vocab.txt."""
-    decoding = getattr(model, "decoding", None)
-    tokenizer = getattr(decoding, "tokenizer", None) if decoding is not None else None
-    vocab = getattr(tokenizer, "vocab", None) if tokenizer is not None else None
-    if vocab is None:
-        vocab = getattr(model, "vocab", None)
-    if vocab is None and hasattr(model, "cfg"):
-        vocab = model.cfg.get("decoding", {}).get("vocabulary")
-
-    if isinstance(vocab, dict):
-        items = sorted(vocab.items(), key=lambda kv: int(kv[1]))
-        tokens = [str(k) for k, _ in items]
-    elif isinstance(vocab, (list, tuple)):
-        tokens = [str(t) for t in vocab]
+    """Extract ordered CTC vocabulary tokens plus `<blk>` matching `crates/asr-core/src/vocab.rs`."""
+    decoding = model.decodings["e2e"] if hasattr(model, "decodings") else getattr(model, "decoding", None)
+    if decoding is not None and hasattr(decoding, "tokenizer"):
+        tok = decoding.tokenizer
+        tokens = [tok.id_to_str(i).replace("\u2581", " ") for i in range(len(tok))]
+        blank_id = int(getattr(decoding, "blank_id", len(tokens)))
     else:
-        raise RuntimeError(
-            "Unable to extract tokenizer vocabulary from GigaAM model; inspect upstream API."
-        )
+        vocab = getattr(model, "vocab", None)
+        if vocab is None and hasattr(model, "cfg"):
+            vocab = model.cfg.get("decoding", {}).get("vocabulary")
+        if isinstance(vocab, dict):
+            tokens = [str(k) for k, _ in sorted(vocab.items(), key=lambda kv: int(kv[1]))]
+        elif isinstance(vocab, (list, tuple)):
+            tokens = [str(t) for t in vocab]
+        else:
+            raise RuntimeError(
+                "Unable to extract tokenizer vocabulary from GigaAM model; inspect upstream API."
+            )
+        blank_id = len(tokens)
 
-    blank_id = getattr(decoding, "blank_id", len(tokens)) if decoding is not None else len(tokens)
-    while len(tokens) <= int(blank_id):
+    while len(tokens) <= blank_id:
         tokens.append("<blk>")
     return tokens
 
@@ -112,7 +113,9 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
     """Export official GigaAM-v4 from upstream repo to dynamic INT8 ONNX with external weights."""
     try:
         import gigaam  # type: ignore
+        import numpy as np  # type: ignore
         import onnx  # type: ignore
+        import onnxruntime as ort  # type: ignore
         import torch  # type: ignore
         from onnx.external_data_helper import convert_model_to_external_data  # type: ignore
         from onnxruntime.quantization import QuantType, quantize_dynamic  # type: ignore
@@ -127,40 +130,61 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
     model = gigaam.load_model(model_name, fp16_encoder=False, device="cpu")
     model.eval()
 
+    is_dual = hasattr(model, "heads")
+    if hasattr(model, "encoder"):
+        model.encoder._onnx_context = None
+        model.encoder.export_language_dim = 0
+
     class _OnnxAcousticWrapper(torch.nn.Module):
-        def __init__(self, inner) -> None:
+        def __init__(self, inner, dual_head: bool) -> None:
             super().__init__()
-            self.encoder = inner.encoder
-            self.head = inner.head
+            self.inner = inner
+            self.dual_head = dual_head
 
-        def forward(self, features: torch.Tensor, feature_lengths: torch.Tensor) -> torch.Tensor:
-            encoded, _encoded_len = self.encoder(features, feature_lengths)
-            return self.head(encoded)
+        def forward(self, audio_signal: torch.Tensor, length: torch.Tensor) -> torch.Tensor:
+            if self.dual_head:
+                encoded, *_ = self.inner.forward_for_export(audio_signal, length)
+                return self.inner.heads["e2e"](encoded)
+            encoded, _encoded_len = self.inner.encoder(audio_signal, length)
+            return self.inner.head(encoded)
 
-    wrapper = _OnnxAcousticWrapper(model)
-    dummy_features = torch.zeros(1, 64, 100, dtype=torch.float32)
-    dummy_lengths = torch.tensor([100], dtype=torch.int64)
+    wrapper = _OnnxAcousticWrapper(model, is_dual)
+    wrapper.eval()
+    dummy_features = torch.zeros(1, 64, 96, dtype=torch.float32)
+    dummy_lengths = torch.tensor([96], dtype=torch.int64)
 
     with tempfile.TemporaryDirectory(prefix="push2text_export_") as tmp_dir_str:
         tmp_dir = Path(tmp_dir_str)
         fp32_path = tmp_dir / "model_fp32.onnx"
         quant_tmp_path = tmp_dir / "model_int8.onnx"
 
-        print("[asr] Tracing FP32 ONNX graph...")
-        torch.onnx.export(
-            wrapper,
-            (dummy_features, dummy_lengths),
-            str(fp32_path),
-            input_names=["features", "feature_lengths"],
-            output_names=["log_probs"],
-            dynamic_axes={
-                "features": {0: "batch", 2: "time"},
-                "feature_lengths": {0: "batch"},
-                "log_probs": {0: "batch", 1: "out_time"},
-            },
-            opset_version=17,
-            do_constant_folding=True,
+        export_ctx = (
+            model.encoder.onnx_export_mode()
+            if hasattr(model, "encoder") and hasattr(model.encoder, "onnx_export_mode")
+            else contextlib.nullcontext()
         )
+        export_kwargs: dict[str, object] = {
+            "input_names": ["audio_signal", "length"],
+            "output_names": ["logits"],
+            "dynamic_axes": {
+                "audio_signal": {0: "batch", 2: "time"},
+                "length": {0: "batch"},
+                "logits": {0: "batch", 1: "out_time"},
+            },
+            "opset_version": 17,
+            "do_constant_folding": True,
+        }
+        if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+            export_kwargs["dynamo"] = False
+
+        print("[asr] Tracing FP32 ONNX graph...")
+        with torch.no_grad(), export_ctx:
+            torch.onnx.export(
+                wrapper,
+                (dummy_features, dummy_lengths),
+                str(fp32_path),
+                **export_kwargs,
+            )
 
         print("[asr] Applying ONNX Runtime dynamic INT8 quantization...")
         quantize_dynamic(
@@ -189,16 +213,36 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
     tokens = _extract_vocab(model)
     (output_asr_dir / "vocab.txt").write_text("\n".join(tokens) + "\n", encoding="utf-8")
     (output_asr_dir / "config.yaml").write_text(
-        "model_name: gigaam-v4-ctc-int8\n"
+        f"model_name: {model_name}\n"
         "sample_rate: 16000\n"
-        "n_fft: 400\n"
+        "n_fft: 320\n"
         "hop_length: 160\n"
         "n_mels: 64\n",
         encoding="utf-8",
     )
 
-    locs = verify_external_data_safe(output_asr_dir / "model.onnx")
-    print(f"[asr] Exported {output_asr_dir} (external_data={locs}, vocab={len(tokens)})")
+    locs = verify_external_data_safe(dst_onnx)
+
+    # Smoke test the quantized model with ONNX Runtime matching AsrEngine tensor names.
+    sess = ort.InferenceSession(str(dst_onnx), providers=["CPUExecutionProvider"])
+    (logits,) = sess.run(
+        ["logits"],
+        {
+            "audio_signal": np.zeros((1, 64, 96), dtype=np.float32),
+            "length": np.array([96], dtype=np.int64),
+        },
+    )
+    if logits.shape[-1] != len(tokens):
+        raise RuntimeError(
+            f"Logits vocab dim mismatch: model={logits.shape[-1]}, vocab.txt={len(tokens)}"
+        )
+    if not np.isfinite(logits).all():
+        raise RuntimeError("Exported ONNX model produced non-finite logits during smoke test")
+
+    print(
+        f"[asr] Exported & verified {output_asr_dir} "
+        f"(external_data={locs}, vocab={len(tokens)}, logits_shape={tuple(logits.shape)})"
+    )
 
 
 def download_silero_vad(output_vad_dir: Path, url: str, expected_sha256: str) -> Path:
@@ -298,8 +342,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--model-name",
-        default="v4_e2e_ctc",
-        help="Upstream GigaAM model identifier passed to gigaam.load_model (default: v4_e2e_ctc)",
+        default="v4_ctc",
+        help="Upstream GigaAM model identifier passed to gigaam.load_model (default: v4_ctc)",
     )
     parser.add_argument(
         "--silero-url",

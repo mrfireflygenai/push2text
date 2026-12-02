@@ -10,7 +10,31 @@ permissions:
   contents: read
 
 jobs:
+  prepare-models:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Export clean-room GigaAM-v4 INT8 ONNX & download verified Silero VAD
+        run: |
+          python3 -m venv .export-venv
+          .export-venv/bin/python -m pip install --upgrade pip
+          .export-venv/bin/python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio
+          .export-venv/bin/python -m pip install --no-cache-dir onnx "onnxruntime>=1.22.0,<2" sentencepiece hydra-core omegaconf tqdm \
+            "git+https://github.com/salute-developers/GigaAM.git"
+          .export-venv/bin/python scripts/export_models.py --output-dir models --model-name v4_ctc
+          .export-venv/bin/python scripts/export_models.py --output-dir models --verify-only
+
+      - name: Upload verified model bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: push2text-models
+          path: models/
+          retention-days: 1
+
   build-bundles:
+    needs: [prepare-models]
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +58,21 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
+      - name: Download verified model bundle
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: push2text-models
+          path: models
+
+      - name: Verify model checksums (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: python3 scripts/export_models.py --output-dir models --verify-only
+
+      - name: Verify model checksums (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python scripts/export_models.py --output-dir models --verify-only
+
       - name: Install Linux desktop dependencies
         if: runner.os == 'Linux'
         run: |
@@ -47,24 +86,54 @@ jobs:
             libx11-dev \
             libxtst-dev
 
+      - name: Stage official ONNX Runtime shared library (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          python3 -m venv .ort-venv
+          .ort-venv/bin/python -m pip install --no-cache-dir "onnxruntime>=1.22.0,<2"
+          .ort-venv/bin/python - <<'PY'
+          import shutil
+          from pathlib import Path
+          import onnxruntime as ort
+
+          capi = Path(ort.__file__).parent / "capi"
+          if Path("/System").exists():
+              cands = sorted(capi.glob("libonnxruntime*.dylib"), key=lambda p: p.stat().st_size, reverse=True)
+              dst = Path("libonnxruntime.dylib")
+          else:
+              cands = sorted(capi.glob("libonnxruntime.so*"), key=lambda p: p.stat().st_size, reverse=True)
+              dst = Path("libonnxruntime.so")
+          assert cands, f"No libonnxruntime found in {capi}"
+          shutil.copy2(cands[0], dst)
+          print(f"Staged {cands[0]} -> {dst} ({dst.stat().st_size} bytes)")
+          PY
+
+      - name: Stage official ONNX Runtime shared library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv .ort-venv
+          .\.ort-venv\Scripts\python -m pip install --no-cache-dir "onnxruntime>=1.22.0,<2"
+          .\.ort-venv\Scripts\python -c "import shutil; from pathlib import Path; import onnxruntime as ort; src = Path(ort.__file__).parent / 'capi' / 'onnxruntime.dll'; assert src.is_file(); shutil.copy2(src, 'onnxruntime.dll'); print('Staged', src, src.stat().st_size)"
+
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
 
-      - name: Build Linux bundles (.deb + .AppImage)
+      - name: Build self-contained Linux bundles (.deb + .AppImage)
         if: runner.os == 'Linux'
         run: |
-          ./scripts/package_linux.sh --lite --bundles deb,appimage
+          ./scripts/package_linux.sh --models-dir ./models --ort-lib ./libonnxruntime.so --bundles deb,appimage
           mkdir -p dist-artifacts
           cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb dist-artifacts/
           cp apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage dist-artifacts/
           (cd dist-artifacts && sha256sum * > SHA256SUMS-linux.txt)
 
-      - name: Build Windows installers (.exe + .msi)
+      - name: Build self-contained Windows installers (.exe + .msi)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./scripts/package_windows.ps1 -Lite -Bundles "nsis,msi"
+          ./scripts/package_windows.ps1 -ModelsDir .\models -OrtLib .\onnxruntime.dll -Bundles "nsis,msi"
           New-Item -ItemType Directory -Force -Path dist-artifacts | Out-Null
           Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*.exe dist-artifacts/
           Copy-Item apps/desktop/src-tauri/target/release/bundle/msi/*.msi dist-artifacts/
@@ -73,10 +142,10 @@ jobs:
             "$h  $($_.Name)"
           } | Set-Content dist-artifacts/SHA256SUMS-windows.txt
 
-      - name: Build macOS bundle (.dmg)
+      - name: Build self-contained macOS bundle (.dmg)
         if: runner.os == 'macOS'
         run: |
-          ./scripts/package_macos.sh --lite --bundles dmg
+          ./scripts/package_macos.sh --models-dir ./models --ort-lib ./libonnxruntime.dylib --bundles dmg
           mkdir -p dist-artifacts
           cp apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg dist-artifacts/
           (cd dist-artifacts && shasum -a 256 * > SHA256SUMS-macos.txt)

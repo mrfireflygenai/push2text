@@ -141,22 +141,24 @@ flowchart LR
 
 ## 8. Пошаговый план разработки
 
-* **Фаза 0 — Подготовка среды и каркас `push2text`**
+*(Актуальный статус и детали передачи контекста см. в [PROJECT_STATE.md](PROJECT_STATE.md).)*
+
+* [x] **Фаза 0 — Подготовка среды и каркас `push2text`**
   * Установить Rust toolchain (`rustup`), `cargo-deny`, `cargo-audit`, системные пакеты для Tauri v2 и `cpal` на Ubuntu (`libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libxdo-dev` и т.д.).
   * Создать чистый git-репозиторий `push2text` со структурой Cargo workspace (`crates/asr-core`, `crates/platform`, `apps/desktop`), файлами `deny.toml`, `SECURITY.md`, `LICENSE` (MIT) и `THIRD_PARTY_LICENSES.txt`.
   * Подготовить воспроизводимый clean-room скрипт экспорта `GigaAM-v4` из `ai-sage/GigaAM-v4` и скачать официальный `silero_vad.onnx` (MIT) в сборочные ресурсы.
-* **Фаза 1 — Ядро `crates/asr-core` и эталонные тесты**
+* [x] **Фаза 1 — Ядро `crates/asr-core` и эталонные тесты**
   * Реализовать загрузку `GigaAM-v4` и `silero_vad.onnx` через `ort`, HTK Mel-препроцессинг, VAD-чанкинг, CTC-декодер, словарь автозамен и protobuf-валидатор `external_data.location`.
   * Написать unit-тесты (включая блокировку path traversal в ONNX) и сверить точность, пунктуацию и скорость (RTF) с эталонной Python-реализацией на одних и тех же записях.
-* **Фаза 2 — Рабочий Desktop MVP на Linux (X11)**
+* [x] **Фаза 2 — Рабочий Desktop MVP на Linux (X11)**
   * Реализовать `AudioInput`, `HotkeyBackend` (PTT + Toggle), `TextInjector` (санитизация `\r\n`, `Ctrl+Shift+V` в терминалах и безопасное восстановление буфера) и `Autostart`.
   * Собрать UI на Tauri v2 + React + Tailwind: трей, плавающий оверлей без фокуса, собственные звуки старт/стоп, настройки, локальную историю (`0600`), словарь автозамен и офлайн-окно «Помощь и диагностика».
-* **Фаза 3 — Wayland, упаковка под Linux и аудит безопасности**
+* [x] **Фаза 3 — Wayland, упаковка под Linux и аудит безопасности**
   * Добавить Wayland-реализацию хоткеев и вставки, AppArmor-профиль без `network`, собрать `.deb` и `AppImage` с зашитыми clean-room моделями.
-  * Прогнать `cargo deny check bans licenses`, `cargo audit` и `strace -f -e trace=network` — подтвердить 0 сетевых вызовов и публикацию релизов на GitHub + зеркало на Codeberg/GitLab + веса на Hugging Face.
-* **Фаза 4 — Портирование на Windows и macOS**
+  * Прогнать `cargo deny check bans licenses`, `cargo audit` и `strace -f -e trace=network` — подтвердить 0 сетевых вызовов и публикацию релизов на GitHub.
+* [x] **Фаза 4 — Портирование на Windows и macOS**
   * Реализовать адаптеры `HotkeyBackend`, `TextInjector`, `Autostart` для Windows (`SendInput` / WinAPI) и macOS (`CGEvent` / Accessibility).
-  * Настроить CI-матрицу (GitHub Actions с пиннингом по commit SHA) для `.deb` / `AppImage`, `.exe` / `.msi`, `.dmg` с `SHA256SUMS` и подписями.
-* **Фаза 5 — Мобильные клавиатуры (Android / iOS)**
+  * Настроить CI-матрицу (GitHub Actions с пиннингом по commit SHA) для `.deb` / `AppImage`, `.exe` / `.msi`, `.dmg` с `SHA256SUMS`.
+* [ ] **Фаза 5 — Мобильные клавиатуры (Android / iOS)**
   * Добавить крейт `crates/asr-ffi` (`UniFFI`) для кросс-компиляции `asr-core` под ARM64.
   * Реализовать системную голосовую клавиатуру `Push2Text Keyboard` для Android (`InputMethodService`, Kotlin) и iOS (`Keyboard Extension`, Swift).

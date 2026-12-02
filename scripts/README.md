@@ -3,7 +3,7 @@
 `Push2Text` distributes only reproducibly exported open-source models built directly from upstream MIT-licensed repositories:
 
 1. **GigaAM-v4 (ASR):**
-   * Upstream repository: `https://huggingface.co/ai-sage/GigaAM-v4` (codebase: `https://github.com/salute-developers/GigaAM`, MIT License)
+   * Upstream repository: `https://github.com/salute-developers/GigaAM` / `https://huggingface.co/ai-sage/GigaAM-v4` (MIT License)
    * Target format: ONNX INT8 (`model.onnx`, `model.weights`, `vocab.txt`, `config.yaml`) for CPU execution via ONNX Runtime.
 2. **Silero VAD (Voice Activity Detection):**
    * Upstream repository: `https://github.com/snakers4/silero-vad` (MIT License)
@@ -16,14 +16,16 @@ Model binaries are excluded from git via `.gitignore` and bundled during release
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install torch onnx onnxruntime gigaam
+pip install --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio
+pip install onnx "onnxruntime>=1.22.0,<2" sentencepiece hydra-core omegaconf tqdm \
+  "git+https://github.com/salute-developers/GigaAM.git"
 ```
 
 ## Export and Verification Usage
 
 ```bash
-# Export GigaAM-v4 INT8 ONNX + download & verify Silero VAD into ./models
-python3 scripts/export_models.py --output-dir ./models
+# Export GigaAM-v4 (v4_ctc) INT8 ONNX + download & verify Silero VAD into ./models
+python3 scripts/export_models.py --output-dir ./models --model-name v4_ctc
 
 # Download only Silero VAD (skip PyTorch ASR export)
 python3 scripts/export_models.py --output-dir ./models --skip-asr
