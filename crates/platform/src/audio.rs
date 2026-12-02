@@ -552,6 +552,12 @@ impl AudioInput for CpalAudioInput {
         if self.pw_child.is_some() {
             // Allow the final spoken syllable and PipeWire audio block to flush into stdout.
             thread::sleep(Duration::from_millis(120));
+        } else if self.capture_thread.is_some() {
+            thread::sleep(Duration::from_millis(60));
+        }
+        #[cfg(not(target_os = "linux"))]
+        if self.capture_thread.is_some() {
+            thread::sleep(Duration::from_millis(60));
         }
         self.cleanup_active();
 

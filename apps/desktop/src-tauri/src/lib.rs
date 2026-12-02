@@ -9,11 +9,14 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
 use tauri::menu::{MenuBuilder, MenuItemBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, WindowEvent};
 
-use app_state::{start_dictation_orchestrator, AppState};
-use platform::HotkeyEvent;
+use app_state::{
+    configure_overlay_window, show_main_window, start_dictation_orchestrator, AppState,
+    OrchestratorEvent,
+};
+use platform::HotkeyBackend as _;
 
 /// Handle lightweight CLI flags (`--toggle`, `--version`, `--help`) without starting GTK/WebView.
 pub fn handle_cli_args() -> Option<i32> {
@@ -50,12 +53,30 @@ pub fn handle_cli_args() -> Option<i32> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let (hotkey_tx, hotkey_rx) = mpsc::channel::<HotkeyEvent>();
-    let state = AppState::initialize(hotkey_tx).expect("failed to initialize Push2Text state");
+    let single_instance = match ipc::acquire_single_instance() {
+        Ok(Some(guard)) => Some(guard),
+        Ok(None) => {
+            eprintln!("[push2text] Another instance is already running; focused existing window.");
+            return;
+        }
+        Err(err) => {
+            eprintln!("[push2text] Single-instance check warning: {err}");
+            None
+        }
+    };
+
+    let (event_tx, event_rx) = mpsc::channel::<OrchestratorEvent>();
+    let state = AppState::initialize(event_tx, single_instance)
+        .expect("failed to initialize Push2Text state");
 
     tauri::Builder::default()
         .manage(state)
         .setup(move |app| {
+            configure_overlay_window(app.handle());
+            if let Some(overlay) = app.get_webview_window("overlay") {
+                let _ = overlay.hide();
+            }
+
             let show_item = MenuItemBuilder::with_id("show", "Открыть Push2Text").build(app)?;
             let pause_item =
                 MenuItemBuilder::with_id("pause", "Пауза / Возобновить").build(app)?;
@@ -70,29 +91,56 @@ pub fn run() {
             let icon = app.default_window_icon().cloned();
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Push2Text — офлайн-диктовка")
+                .tooltip("Push2Text — офлайн-диктовка");
+
+            #[cfg(target_os = "windows")]
+            {
+                tray_builder = tray_builder.show_menu_on_left_click(false);
+            }
+
+            tray_builder = tray_builder
+                .on_tray_icon_event(|tray, event| {
+                    if matches!(
+                        event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } | TrayIconEvent::DoubleClick {
+                            button: MouseButton::Left,
+                            ..
+                        }
+                    ) {
+                        show_main_window(tray.app_handle());
+                    }
+                })
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                        show_main_window(app);
                     }
                     "help" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                            let _ = app.emit("open-tab", "help");
-                        }
+                        show_main_window(app);
+                        let _ = app.emit("open-tab", "help");
                     }
                     "pause" => {
                         let st = app.state::<AppState>();
                         let prev = st.is_paused.load(Ordering::Relaxed);
-                        st.is_paused.store(!prev, Ordering::Relaxed);
+                        let next_paused = !prev;
+                        st.is_paused.store(next_paused, Ordering::Relaxed);
+                        if next_paused {
+                            st.cancel_active_recording(app);
+                        }
                     }
                     "quit" => {
                         let st = app.state::<AppState>();
+                        st.cancel_active_recording(app);
+                        if let Ok(mut hk) = st.hotkey.lock() {
+                            let _ = hk.unregister();
+                        }
                         if let Ok(mut guard) = st.ipc_guard.lock() {
+                            *guard = None;
+                        }
+                        if let Ok(mut guard) = st.single_instance.lock() {
                             *guard = None;
                         }
                         app.exit(0);
@@ -105,11 +153,11 @@ pub fn run() {
             }
             tray_builder.build(app)?;
 
-            start_dictation_orchestrator(app.handle().clone(), hotkey_rx);
+            start_dictation_orchestrator(app.handle().clone(), event_rx);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" {
+            if matches!(window.label(), "main" | "overlay") {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();

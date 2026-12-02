@@ -6,7 +6,7 @@ const BAR_WEIGHTS = [0.45, 0.7, 0.95, 1.0, 0.85, 0.65, 0.9, 1.0, 0.75, 0.55, 0.8
 
 export default function Overlay() {
   const [payload, setPayload] = useState<OverlayStatePayload>({
-    status: "recording",
+    status: "idle",
     rms: 0,
   });
 
@@ -20,6 +20,10 @@ export default function Overlay() {
       void unlistenPromise.then((fn) => fn());
     };
   }, []);
+
+  if (payload.status === "idle") {
+    return null;
+  }
 
   const isProcessing = payload.status === "processing";
   const level = Math.min(1, Math.sqrt(Math.max(0, payload.rms)) * 2.4);

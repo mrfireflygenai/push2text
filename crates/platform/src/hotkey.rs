@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::{HotkeyBackend, HotkeyMode, PlatformError};
 
@@ -52,6 +52,56 @@ pub enum HotkeyEvent {
     StartRecording,
     StopRecording,
     ToggleRecording,
+}
+
+const TOGGLE_DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// Stateful edge detector for global hotkey polling loops with Toggle debounce.
+#[derive(Debug, Clone)]
+pub struct HotkeyEdgeTracker {
+    mode: HotkeyMode,
+    prev_pressed: bool,
+    last_toggle_at: Option<Instant>,
+}
+
+impl HotkeyEdgeTracker {
+    pub fn new(mode: HotkeyMode, initial_pressed: bool) -> Self {
+        Self {
+            mode,
+            prev_pressed: initial_pressed,
+            last_toggle_at: None,
+        }
+    }
+
+    pub fn update(&mut self, is_pressed: bool, now: Instant) -> Option<HotkeyEvent> {
+        if is_pressed == self.prev_pressed {
+            return None;
+        }
+        self.prev_pressed = is_pressed;
+        match self.mode {
+            HotkeyMode::PushToTalk => {
+                if is_pressed {
+                    Some(HotkeyEvent::StartRecording)
+                } else {
+                    Some(HotkeyEvent::StopRecording)
+                }
+            }
+            HotkeyMode::Toggle => {
+                if !is_pressed {
+                    return None;
+                }
+                let allow = self
+                    .last_toggle_at
+                    .map_or(true, |last| now.duration_since(last) >= TOGGLE_DEBOUNCE);
+                if allow {
+                    self.last_toggle_at = Some(now);
+                    Some(HotkeyEvent::ToggleRecording)
+                } else {
+                    None
+                }
+            }
+        }
+    }
 }
 
 /// Normalized key token parsed from a shortcut string.
@@ -241,45 +291,27 @@ impl HotkeyBackend for X11HotkeyWatcher {
                 }
                 let _ = conn.flush();
 
-                let mut prev_pressed = false;
-                let mut toggle_recording = false;
+                let sample_pressed = || -> Option<bool> {
+                    let reply = conn.query_keymap().ok()?.reply().ok()?;
+                    Some(groups.iter().all(|codes| {
+                        codes.iter().any(|&kc| {
+                            let byte = (kc as usize) / 8;
+                            let bit = (kc as usize) % 8;
+                            byte < reply.keys.len() && (reply.keys[byte] & (1 << bit)) != 0
+                        })
+                    }))
+                };
+
+                let initial_pressed = sample_pressed().unwrap_or(false);
+                let mut tracker = HotkeyEdgeTracker::new(mode, initial_pressed);
 
                 while !stop_clone.load(Ordering::Relaxed) {
                     // Drain any grabbed key press/release events so the X11 queue stays empty.
                     while let Ok(Some(_)) = conn.poll_for_event() {}
 
-                    if let Ok(cookie) = conn.query_keymap() {
-                        if let Ok(reply) = cookie.reply() {
-                            let is_pressed = groups.iter().all(|codes| {
-                                codes.iter().any(|&kc| {
-                                    let byte = (kc as usize) / 8;
-                                    let bit = (kc as usize) % 8;
-                                    byte < reply.keys.len() && (reply.keys[byte] & (1 << bit)) != 0
-                                })
-                            });
-
-                            if is_pressed != prev_pressed {
-                                prev_pressed = is_pressed;
-                                match mode {
-                                    HotkeyMode::PushToTalk => {
-                                        if is_pressed {
-                                            cb_clone(HotkeyEvent::StartRecording);
-                                        } else {
-                                            cb_clone(HotkeyEvent::StopRecording);
-                                        }
-                                    }
-                                    HotkeyMode::Toggle => {
-                                        if is_pressed {
-                                            toggle_recording = !toggle_recording;
-                                            if toggle_recording {
-                                                cb_clone(HotkeyEvent::StartRecording);
-                                            } else {
-                                                cb_clone(HotkeyEvent::StopRecording);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    if let Some(is_pressed) = sample_pressed() {
+                        if let Some(ev) = tracker.update(is_pressed, Instant::now()) {
+                            cb_clone(ev);
                         }
                     }
                     thread::sleep(Duration::from_millis(15));
@@ -415,41 +447,22 @@ impl HotkeyBackend for X11HotkeyWatcher {
         let handle = thread::Builder::new()
             .name("push2text-win-hotkey".to_string())
             .spawn(move || {
-                let mut prev_pressed = false;
-                let mut toggle_recording = false;
-
-                while !stop_clone.load(Ordering::Relaxed) {
-                    let is_pressed = groups.iter().all(|codes| {
+                let sample_pressed = || -> bool {
+                    groups.iter().all(|codes| {
                         codes.iter().any(|&vk| {
                             // SAFETY: GetAsyncKeyState only checks the key-down state of our target VK.
                             let state = unsafe { GetAsyncKeyState(vk) };
                             (state as u16 & 0x8000) != 0
                         })
-                    });
+                    })
+                };
 
-                    if is_pressed != prev_pressed {
-                        prev_pressed = is_pressed;
-                        match mode {
-                            HotkeyMode::PushToTalk => {
-                                if is_pressed {
-                                    cb_clone(HotkeyEvent::StartRecording);
-                                } else {
-                                    cb_clone(HotkeyEvent::StopRecording);
-                                }
-                            }
-                            HotkeyMode::Toggle => {
-                                if is_pressed {
-                                    toggle_recording = !toggle_recording;
-                                    if toggle_recording {
-                                        cb_clone(HotkeyEvent::StartRecording);
-                                    } else {
-                                        cb_clone(HotkeyEvent::StopRecording);
-                                    }
-                                }
-                            }
-                        }
+                let mut tracker = HotkeyEdgeTracker::new(mode, sample_pressed());
+
+                while !stop_clone.load(Ordering::Relaxed) {
+                    if let Some(ev) = tracker.update(sample_pressed(), Instant::now()) {
+                        cb_clone(ev);
                     }
-
                     thread::sleep(Duration::from_millis(15));
                 }
             })
@@ -496,11 +509,8 @@ impl HotkeyBackend for X11HotkeyWatcher {
         let handle = thread::Builder::new()
             .name("push2text-macos-hotkey".to_string())
             .spawn(move || {
-                let mut prev_pressed = false;
-                let mut toggle_recording = false;
-
-                while !stop_clone.load(Ordering::Relaxed) {
-                    let is_pressed = groups.iter().all(|codes| {
+                let sample_pressed = || -> bool {
+                    groups.iter().all(|codes| {
                         codes.iter().any(|&kc| {
                             // SAFETY: CGEventSourceKeyState inspects only the configured hotkey state.
                             unsafe {
@@ -510,31 +520,15 @@ impl HotkeyBackend for X11HotkeyWatcher {
                                 )
                             }
                         })
-                    });
+                    })
+                };
 
-                    if is_pressed != prev_pressed {
-                        prev_pressed = is_pressed;
-                        match mode {
-                            HotkeyMode::PushToTalk => {
-                                if is_pressed {
-                                    cb_clone(HotkeyEvent::StartRecording);
-                                } else {
-                                    cb_clone(HotkeyEvent::StopRecording);
-                                }
-                            }
-                            HotkeyMode::Toggle => {
-                                if is_pressed {
-                                    toggle_recording = !toggle_recording;
-                                    if toggle_recording {
-                                        cb_clone(HotkeyEvent::StartRecording);
-                                    } else {
-                                        cb_clone(HotkeyEvent::StopRecording);
-                                    }
-                                }
-                            }
-                        }
+                let mut tracker = HotkeyEdgeTracker::new(mode, sample_pressed());
+
+                while !stop_clone.load(Ordering::Relaxed) {
+                    if let Some(ev) = tracker.update(sample_pressed(), Instant::now()) {
+                        cb_clone(ev);
                     }
-
                     thread::sleep(Duration::from_millis(15));
                 }
             })
@@ -685,5 +679,38 @@ mod tests {
         for ch in 'A'..='Z' {
             assert_eq!(token_macos_keycodes(KeyToken::Letter(ch)).len(), 1);
         }
+    }
+
+    #[test]
+    fn edge_tracker_handles_initial_press_ptt_and_toggle_debounce() {
+        let t0 = Instant::now();
+
+        // Initial key held must not trigger an immediate event.
+        let mut ptt = HotkeyEdgeTracker::new(HotkeyMode::PushToTalk, true);
+        assert_eq!(ptt.update(true, t0), None);
+        assert_eq!(
+            ptt.update(false, t0 + Duration::from_millis(20)),
+            Some(HotkeyEvent::StopRecording)
+        );
+        assert_eq!(
+            ptt.update(true, t0 + Duration::from_millis(40)),
+            Some(HotkeyEvent::StartRecording)
+        );
+
+        // Toggle emits ToggleRecording on press, ignores bounce < 250ms, allows >= 250ms.
+        let mut toggle = HotkeyEdgeTracker::new(HotkeyMode::Toggle, false);
+        assert_eq!(
+            toggle.update(true, t0),
+            Some(HotkeyEvent::ToggleRecording)
+        );
+        assert_eq!(toggle.update(false, t0 + Duration::from_millis(50)), None);
+        // Bounce within 250ms of t0 is suppressed.
+        assert_eq!(toggle.update(true, t0 + Duration::from_millis(120)), None);
+        assert_eq!(toggle.update(false, t0 + Duration::from_millis(160)), None);
+        // Press >= 250ms after t0 is accepted.
+        assert_eq!(
+            toggle.update(true, t0 + Duration::from_millis(260)),
+            Some(HotkeyEvent::ToggleRecording)
+        );
     }
 }

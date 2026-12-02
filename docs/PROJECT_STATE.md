@@ -95,6 +95,9 @@ push2text/
 
 ## 5. Immediate Next Steps on Resume
 
-1. **Review user feedback from Windows 11 field testing** of the self-contained `Push2Text_0.1.0_x64-setup.exe` installer (zero-config model auto-discovery, WASAPI mic capture, `GetAsyncKeyState` hotkeys in PTT & Toggle modes, `SendInput` Ctrl+V paste + clipboard preservation, overlay pill, and `HKCU\...\Run` autostart).
-2. Fix any Windows/macOS issues found during live testing.
-3. **Start Phase 5 (`crates/asr-ffi` via `UniFFI`):** expose `asr-core` cleanly to Kotlin (`Android InputMethodService`) and Swift (`iOS Keyboard Extension`) and begin building `Push2Text Keyboard`.
+1. **Windows 11 field-test fixes (implemented, ready to re-verify on Windows 11):**
+   * Added cross-platform single-instance guard (`Local\org.push2text.desktop.single_instance` Win32 mutex + local named-pipe `show` IPC with `PIPE_REJECT_REMOTE_CLIENTS` on Windows; `0600` `AF_UNIX` `show` IPC on Unix) and left-click tray restore (`show_menu_on_left_click(false)` on Windows) so reopening Push2Text after close-to-tray focuses the running instance instead of spawning duplicate processes.
+   * Replaced local `toggle_recording` booleans in `crates/platform/src/hotkey.rs` with `HotkeyEdgeTracker` (live initial-state sampling + `250 ms` Toggle debounce + single-source `AppState::is_recording`).
+   * Hardened the overlay lifecycle (`OverlayHideGuard`, generation-ordered main-thread `show_overlay`/`hide_overlay`, `set_focusable(false)` + `set_ignore_cursor_events(true)`, idle rendering `null` in `Overlay.tsx`, non-blocking `try_lock` in RMS meter, and recording cancellation on pause/settings-reload/quit).
+   * Added Windows modifier-release wait (`GetAsyncKeyState` before `SendInput`), clipboard `set_text` retry (`4x` / `15 ms`), and `60 ms` `cpal` stop tail.
+2. **Start Phase 5 (`crates/asr-ffi` via `UniFFI`):** expose `asr-core` cleanly to Kotlin (`Android InputMethodService`) and Swift (`iOS Keyboard Extension`) and begin building `Push2Text Keyboard`.

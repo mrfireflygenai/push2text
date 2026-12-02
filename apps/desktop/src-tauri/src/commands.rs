@@ -54,6 +54,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<AppSettings, String> {
 
 #[tauri::command]
 pub fn save_settings_cmd(
+    app: tauri::AppHandle,
     new_settings: AppSettings,
     state: State<'_, AppState>,
 ) -> Result<AppSettings, String> {
@@ -69,6 +70,10 @@ pub fn save_settings_cmd(
         || prev.intra_op_threads != new_settings.intra_op_threads;
 
     let need_reload_hotkey = prev.shortcut != new_settings.shortcut || prev.mode != new_settings.mode;
+
+    if need_reload_hotkey || need_reload_engine || prev.device_id != new_settings.device_id {
+        state.cancel_active_recording(&app);
+    }
 
     if prev.autostart != new_settings.autostart {
         OsAutostart::new()

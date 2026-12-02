@@ -1,7 +1,7 @@
 //! Shared application state and dictation orchestrator for Push2Text Desktop.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,8 +13,17 @@ use platform::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
-use crate::ipc::{default_socket_path, start_ipc_server, IpcServerGuard};
+use crate::ipc::{
+    default_socket_path, start_ipc_server, IpcCommand, IpcServerGuard, SingleInstanceGuard,
+};
 use crate::storage::{load_history, load_settings, save_history, AppSettings, HistoryEntry, StoragePaths};
+
+/// Unified events consumed by the background dictation orchestrator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrchestratorEvent {
+    Hotkey(HotkeyEvent),
+    ShowMainWindow,
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OverlayStatePayload {
@@ -58,18 +67,30 @@ pub struct AppState {
     pub injector: SystemTextInjector,
     pub hotkey: Mutex<X11HotkeyWatcher>,
     pub ipc_guard: Mutex<Option<IpcServerGuard>>,
+    pub single_instance: Mutex<Option<SingleInstanceGuard>>,
     pub is_recording: Arc<AtomicBool>,
     pub is_paused: Arc<AtomicBool>,
+    pub overlay_gen: Arc<AtomicU64>,
     pub last_error: Mutex<Option<String>>,
 }
 
 impl AppState {
-    pub fn initialize(hotkey_tx: mpsc::Sender<HotkeyEvent>) -> Result<Self, String> {
+    pub fn initialize(
+        event_tx: mpsc::Sender<OrchestratorEvent>,
+        single_instance: Option<SingleInstanceGuard>,
+    ) -> Result<Self, String> {
         let paths = StoragePaths::resolve()?;
         let settings = load_settings(&paths);
         let history = load_history(&paths);
 
-        let ipc_guard = match start_ipc_server(default_socket_path(), hotkey_tx.clone()) {
+        let ipc_tx = event_tx.clone();
+        let ipc_guard = match start_ipc_server(default_socket_path(), move |cmd| {
+            let ev = match cmd {
+                IpcCommand::Toggle => OrchestratorEvent::Hotkey(HotkeyEvent::ToggleRecording),
+                IpcCommand::ShowMainWindow => OrchestratorEvent::ShowMainWindow,
+            };
+            let _ = ipc_tx.send(ev);
+        }) {
             Ok(guard) => Some(guard),
             Err(err) => {
                 eprintln!("[push2text] IPC listener disabled: {err}");
@@ -78,7 +99,7 @@ impl AppState {
         };
 
         let watcher = X11HotkeyWatcher::new(move |ev| {
-            let _ = hotkey_tx.send(ev);
+            let _ = event_tx.send(OrchestratorEvent::Hotkey(ev));
         });
 
         let state = Self {
@@ -90,8 +111,10 @@ impl AppState {
             injector: SystemTextInjector::new(),
             hotkey: Mutex::new(watcher),
             ipc_guard: Mutex::new(ipc_guard),
+            single_instance: Mutex::new(single_instance),
             is_recording: Arc::new(AtomicBool::new(false)),
             is_paused: Arc::new(AtomicBool::new(false)),
+            overlay_gen: Arc::new(AtomicU64::new(0)),
             last_error: Mutex::new(None),
         };
 
@@ -103,6 +126,15 @@ impl AppState {
         }
 
         Ok(state)
+    }
+
+    pub fn cancel_active_recording(&self, app: &AppHandle) {
+        if self.is_recording.swap(false, Ordering::SeqCst) {
+            if let Ok(mut audio) = self.audio.lock() {
+                let _ = audio.stop_capture();
+            }
+        }
+        hide_overlay(app, &self.overlay_gen);
     }
 
     pub fn set_last_error(&self, err: Option<String>) {
@@ -189,26 +221,35 @@ impl AppState {
     }
 }
 
-/// Spawn background threads that handle global hotkeys and stream live RMS to the overlay.
-pub fn start_dictation_orchestrator(app: AppHandle, hotkey_rx: mpsc::Receiver<HotkeyEvent>) {
-    // 1. Hotkey event processor
+/// Spawn background threads that handle global hotkeys, IPC window focus, and live RMS streaming.
+pub fn start_dictation_orchestrator(app: AppHandle, event_rx: mpsc::Receiver<OrchestratorEvent>) {
+    // 1. Hotkey & IPC event processor
     let app_for_keys = app.clone();
     std::thread::Builder::new()
         .name("push2text-orchestrator".to_string())
         .spawn(move || {
-            for event in hotkey_rx {
-                let state = app_for_keys.state::<AppState>();
-                if state.is_paused.load(Ordering::Relaxed) {
-                    continue;
-                }
+            for event in event_rx {
                 match event {
-                    HotkeyEvent::StartRecording => handle_start(&app_for_keys, &state),
-                    HotkeyEvent::StopRecording => handle_stop_and_paste(&app_for_keys, &state),
-                    HotkeyEvent::ToggleRecording => {
-                        if state.is_recording.load(Ordering::Relaxed) {
-                            handle_stop_and_paste(&app_for_keys, &state);
-                        } else {
-                            handle_start(&app_for_keys, &state);
+                    OrchestratorEvent::ShowMainWindow => {
+                        show_main_window(&app_for_keys);
+                    }
+                    OrchestratorEvent::Hotkey(hk) => {
+                        let state = app_for_keys.state::<AppState>();
+                        if state.is_paused.load(Ordering::Relaxed) {
+                            continue;
+                        }
+                        match hk {
+                            HotkeyEvent::StartRecording => handle_start(&app_for_keys, &state),
+                            HotkeyEvent::StopRecording => {
+                                handle_stop_and_paste(&app_for_keys, &state)
+                            }
+                            HotkeyEvent::ToggleRecording => {
+                                if state.is_recording.load(Ordering::Acquire) {
+                                    handle_stop_and_paste(&app_for_keys, &state);
+                                } else {
+                                    handle_start(&app_for_keys, &state);
+                                }
+                            }
                         }
                     }
                 }
@@ -223,12 +264,15 @@ pub fn start_dictation_orchestrator(app: AppHandle, hotkey_rx: mpsc::Receiver<Ho
         .spawn(move || loop {
             std::thread::sleep(Duration::from_millis(50));
             let state = app_for_rms.state::<AppState>();
-            if state.is_recording.load(Ordering::Relaxed) {
-                let rms = state
-                    .audio
-                    .lock()
-                    .map(|a| a.current_rms())
-                    .unwrap_or(0.0);
+            if !state.is_recording.load(Ordering::Acquire) {
+                continue;
+            }
+            let rms = state
+                .audio
+                .try_lock()
+                .map(|a| a.current_rms())
+                .unwrap_or(0.0);
+            if state.is_recording.load(Ordering::Acquire) {
                 let _ = app_for_rms.emit(
                     "overlay-state",
                     OverlayStatePayload {
@@ -241,8 +285,39 @@ pub fn start_dictation_orchestrator(app: AppHandle, hotkey_rx: mpsc::Receiver<Ho
         .ok();
 }
 
+struct OverlayHideGuard<'a> {
+    app: &'a AppHandle,
+    overlay_gen: &'a Arc<AtomicU64>,
+    dismissed: bool,
+}
+
+impl<'a> OverlayHideGuard<'a> {
+    fn new(app: &'a AppHandle, overlay_gen: &'a Arc<AtomicU64>) -> Self {
+        Self {
+            app,
+            overlay_gen,
+            dismissed: false,
+        }
+    }
+
+    fn dismiss(&mut self) {
+        if !self.dismissed {
+            self.dismissed = true;
+            hide_overlay(self.app, self.overlay_gen);
+        }
+    }
+}
+
+impl Drop for OverlayHideGuard<'_> {
+    fn drop(&mut self) {
+        if !self.dismissed {
+            hide_overlay(self.app, self.overlay_gen);
+        }
+    }
+}
+
 fn handle_start(app: &AppHandle, state: &AppState) {
-    if state.is_recording.load(Ordering::Relaxed) {
+    if state.is_recording.load(Ordering::Acquire) {
         return;
     }
 
@@ -266,32 +341,24 @@ fn handle_start(app: &AppHandle, state: &AppState) {
         return;
     }
 
-    state.is_recording.store(true, Ordering::Relaxed);
+    state.is_recording.store(true, Ordering::Release);
     if settings.play_sounds {
         play_feedback_tone(true);
     }
 
-    show_overlay(app);
-    let _ = app.emit(
-        "overlay-state",
-        OverlayStatePayload {
-            status: "recording".to_string(),
-            rms: 0.0,
-        },
-    );
+    show_overlay(app, &state.overlay_gen);
 }
 
 fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
-    if !state.is_recording.swap(false, Ordering::Relaxed) {
+    if !state.is_recording.swap(false, Ordering::SeqCst) {
         return;
     }
 
+    let mut overlay_guard = OverlayHideGuard::new(app, &state.overlay_gen);
+
     let settings = match state.settings.lock() {
         Ok(g) => g.clone(),
-        Err(_) => {
-            hide_overlay(app);
-            return;
-        }
+        Err(_) => return,
     };
 
     if settings.play_sounds {
@@ -313,21 +380,16 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
                 let msg = e.to_string();
                 state.set_last_error(Some(msg.clone()));
                 let _ = app.emit("dictation-error", msg);
-                hide_overlay(app);
                 return;
             }
         },
-        Err(_) => {
-            hide_overlay(app);
-            return;
-        }
+        Err(_) => return,
     };
 
     if samples.is_empty() {
         let msg = "Аудиозапись пуста — проверьте выбранный микрофон в Настройках".to_string();
         state.set_last_error(Some(msg.clone()));
         let _ = app.emit("dictation-error", msg);
-        hide_overlay(app);
         return;
     }
 
@@ -341,29 +403,18 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
     let result = {
         let mut engine_guard = match state.engine.lock() {
             Ok(g) => g,
-            Err(_) => {
-                hide_overlay(app);
-                return;
-            }
+            Err(_) => return,
         };
         let Some(engine) = engine_guard.as_mut() else {
             let msg = "Модель ASR не загружена — проверьте путь в Настройках".to_string();
             state.set_last_error(Some(msg.clone()));
             let _ = app.emit("dictation-error", msg);
-            hide_overlay(app);
             return;
         };
         engine.transcribe(&samples, &rules, settings.allow_multiline)
     };
 
-    let _ = app.emit(
-        "overlay-state",
-        OverlayStatePayload {
-            status: "idle".to_string(),
-            rms: 0.0,
-        },
-    );
-    hide_overlay(app);
+    overlay_guard.dismiss();
     std::thread::sleep(Duration::from_millis(20));
 
     match result {
@@ -399,23 +450,82 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
     }
 }
 
-fn show_overlay(app: &AppHandle) {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        if let Ok(Some(monitor)) = overlay.primary_monitor() {
-            let size = monitor.size();
-            let pos = monitor.position();
-            if let Ok(win_size) = overlay.outer_size() {
-                let x = pos.x + ((size.width as i32 - win_size.width as i32) / 2);
-                let y = pos.y + (size.height as i32 - win_size.height as i32 - 64);
-                let _ = overlay.set_position(PhysicalPosition::new(x, y));
-            }
+/// Show, unminimize, and focus the main Push2Text window on the UI main thread.
+pub fn show_main_window(app: &AppHandle) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(win) = app_handle.get_webview_window("main") {
+            let _ = win.unminimize();
+            let _ = win.show();
+            let _ = win.set_focus();
         }
-        let _ = overlay.show();
-    }
+    });
 }
 
-fn hide_overlay(app: &AppHandle) {
-    if let Some(overlay) = app.get_webview_window("overlay") {
-        let _ = overlay.hide();
-    }
+/// Enforce non-activating, click-through, always-on-top properties on the overlay window.
+pub fn configure_overlay_window(app: &AppHandle) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(overlay) = app_handle.get_webview_window("overlay") {
+            let _ = overlay.set_focusable(false);
+            let _ = overlay.set_ignore_cursor_events(true);
+            let _ = overlay.set_always_on_top(true);
+        }
+    });
+}
+
+fn show_overlay(app: &AppHandle, overlay_gen: &Arc<AtomicU64>) {
+    let target_gen = overlay_gen.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+    let _ = app.emit(
+        "overlay-state",
+        OverlayStatePayload {
+            status: "recording".to_string(),
+            rms: 0.0,
+        },
+    );
+
+    let app_handle = app.clone();
+    let gen_arc = Arc::clone(overlay_gen);
+    let _ = app.run_on_main_thread(move || {
+        if gen_arc.load(Ordering::SeqCst) != target_gen {
+            return;
+        }
+        if let Some(overlay) = app_handle.get_webview_window("overlay") {
+            let _ = overlay.set_focusable(false);
+            let _ = overlay.set_ignore_cursor_events(true);
+            let _ = overlay.set_always_on_top(true);
+            if let Ok(Some(monitor)) = overlay.primary_monitor() {
+                let size = monitor.size();
+                let pos = monitor.position();
+                if let Ok(win_size) = overlay.outer_size() {
+                    let x = pos.x + ((size.width as i32 - win_size.width as i32) / 2);
+                    let y = pos.y + (size.height as i32 - win_size.height as i32 - 64);
+                    let _ = overlay.set_position(PhysicalPosition::new(x, y));
+                }
+            }
+            let _ = overlay.show();
+        }
+    });
+}
+
+fn hide_overlay(app: &AppHandle, overlay_gen: &Arc<AtomicU64>) {
+    let target_gen = overlay_gen.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+    let _ = app.emit(
+        "overlay-state",
+        OverlayStatePayload {
+            status: "idle".to_string(),
+            rms: 0.0,
+        },
+    );
+
+    let app_handle = app.clone();
+    let gen_arc = Arc::clone(overlay_gen);
+    let _ = app.run_on_main_thread(move || {
+        if gen_arc.load(Ordering::SeqCst) != target_gen {
+            return;
+        }
+        if let Some(overlay) = app_handle.get_webview_window("overlay") {
+            let _ = overlay.hide();
+        }
+    });
 }

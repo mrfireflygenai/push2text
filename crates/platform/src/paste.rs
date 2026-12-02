@@ -162,6 +162,25 @@ pub fn prepare_paste_text(
     }
 }
 
+fn set_clipboard_text_with_retry(cb: &mut Clipboard, text: &str) -> Result<(), PlatformError> {
+    let mut last_err = None;
+    for attempt in 0..4 {
+        match cb.set_text(text.to_string()) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt < 3 {
+                    thread::sleep(Duration::from_millis(15));
+                }
+            }
+        }
+    }
+    Err(PlatformError::new(format!(
+        "clipboard set_text failed: {}",
+        last_err.map(|e| e.to_string()).unwrap_or_default()
+    )))
+}
+
 /// Active-window text injector keeping a persistent `arboard::Clipboard` handle.
 pub struct SystemTextInjector {
     clipboard: Mutex<Option<Clipboard>>,
@@ -200,8 +219,7 @@ impl SystemTextInjector {
         let cb = guard
             .as_mut()
             .ok_or_else(|| PlatformError::new("clipboard unavailable"))?;
-        cb.set_text(text.to_string())
-            .map_err(|e| PlatformError::new(format!("clipboard set_text failed: {e}")))
+        set_clipboard_text_with_retry(cb, text)
     }
 }
 
@@ -240,8 +258,7 @@ impl TextInjector for SystemTextInjector {
             None
         };
 
-        cb.set_text(payload.clone())
-            .map_err(|e| PlatformError::new(format!("clipboard set_text failed: {e}")))?;
+        set_clipboard_text_with_retry(cb, &payload)?;
 
         if options.copy_only {
             return Ok(());
@@ -565,6 +582,34 @@ fn win_kbd_input(vk: u16, flags: u32) -> WinInput {
 }
 
 #[cfg(target_os = "windows")]
+fn wait_for_modifiers_released(max_wait: Duration) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetAsyncKeyState(v_key: i32) -> i16;
+    }
+
+    const MOD_VKS: [i32; 5] = [
+        0x10, // VK_SHIFT
+        0x11, // VK_CONTROL
+        0x12, // VK_MENU (Alt)
+        0x5B, // VK_LWIN
+        0x5C, // VK_RWIN
+    ];
+
+    let deadline = std::time::Instant::now() + max_wait;
+    loop {
+        let any_down = MOD_VKS.iter().any(|&vk| {
+            // SAFETY: Queries key-down state of standard modifier virtual keys only.
+            (unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000) != 0
+        });
+        if !any_down || std::time::Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
     #[link(name = "user32")]
     extern "system" {
@@ -574,6 +619,8 @@ fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
     const VK_CONTROL: u16 = 0x11;
     const VK_V: u16 = 0x56;
     const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+    wait_for_modifiers_released(Duration::from_millis(250));
 
     let inputs = [
         win_kbd_input(VK_CONTROL, 0),
