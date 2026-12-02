@@ -7,7 +7,7 @@
    * Target format: ONNX INT8 (`model.onnx`, `model.weights`, `vocab.txt`, `config.yaml`) for CPU execution via ONNX Runtime.
 2. **Silero VAD (Voice Activity Detection):**
    * Upstream repository: `https://github.com/snakers4/silero-vad` (MIT License)
-   * Target format: `silero_vad.onnx` (~2.2 MB, SHA-256 `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` for v5.1.2).
+   * Target format: `silero_vad.onnx` (~2.2 MB, SHA-256 `2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f` for v5.1.2).
 
 Model binaries are excluded from git via `.gitignore` and bundled during release packaging.
 
