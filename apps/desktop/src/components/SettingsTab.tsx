@@ -23,6 +23,8 @@ export function SettingsTab({
   onSave,
   onRefreshDevices,
 }: SettingsTabProps) {
+  const defaultDevice = devices.find((d) => d.is_default);
+
   return (
     <section className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -59,14 +61,32 @@ export function SettingsTab({
 
           <label className="block space-y-1 pt-1">
             <span className="text-xs text-slate-400">Режим триггера</span>
-            <select
-              value={settings.mode}
-              onChange={(e) => onChange({ ...settings, mode: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
-            >
-              <option value="push_to_talk">Push-to-Talk (удерживать клавишу)</option>
-              <option value="toggle">Toggle (нажал — старт, нажал — стоп)</option>
-            </select>
+            <div className="relative">
+              <select
+                value={settings.mode}
+                onChange={(e) => onChange({ ...settings, mode: e.target.value })}
+                className="w-full appearance-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="push_to_talk" className="bg-slate-950 text-slate-100">
+                  Push-to-Talk (удерживать клавишу)
+                </option>
+                <option value="toggle" className="bg-slate-950 text-slate-100">
+                  Toggle (нажал — старт, нажал — стоп)
+                </option>
+              </select>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                  clipRule="evenodd"
+                />
+              </svg>
+            </div>
           </label>
         </div>
 
@@ -84,18 +104,40 @@ export function SettingsTab({
 
           <label className="block space-y-1">
             <span className="text-xs text-slate-400">Микрофон</span>
-            <select
-              value={settings.device_id}
-              onChange={(e) => onChange({ ...settings, device_id: e.target.value })}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
-            >
-              <option value="default">По умолчанию в системе</option>
-              {devices.map((dev) => (
-                <option key={dev.id} value={dev.id}>
-                  {dev.name} {dev.is_default ? "(по умолчанию)" : ""}
+            <div className="relative">
+              <select
+                value={settings.device_id}
+                onChange={(e) => onChange({ ...settings, device_id: e.target.value })}
+                className="w-full appearance-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+              >
+                <option value="default" className="bg-slate-950 text-slate-100">
+                  {defaultDevice
+                    ? `По умолчанию в системе — ${defaultDevice.name}`
+                    : "По умолчанию в системе"}
                 </option>
-              ))}
-            </select>
+                {devices.map((dev) => (
+                  <option
+                    key={dev.id}
+                    value={dev.id}
+                    className="bg-slate-950 text-slate-100"
+                  >
+                    {dev.name} {dev.is_default ? "(по умолчанию)" : ""}
+                  </option>
+                ))}
+              </select>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              >
+                <path
+                  fillRule="evenodd"
+                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                  clipRule="evenodd"
+                />
+              </svg>
+            </div>
           </label>
 
           <label className="block space-y-1">

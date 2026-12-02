@@ -107,6 +107,28 @@ pub fn parse_shortcut(shortcut: &str) -> Result<Vec<KeyToken>, PlatformError> {
     Ok(tokens)
 }
 
+/// Split shortcut tokens into `(modifier_tokens, trigger_token)` for passive X11 grabbing.
+pub fn split_modifiers_and_trigger(tokens: &[KeyToken]) -> (Vec<KeyToken>, KeyToken) {
+    let is_mod = |t: &KeyToken| {
+        matches!(
+            t,
+            KeyToken::Ctrl | KeyToken::Shift | KeyToken::Alt | KeyToken::LeftAlt | KeyToken::RightAlt | KeyToken::Super
+        )
+    };
+    if let Some(pos) = tokens.iter().rposition(|t| !is_mod(t)) {
+        let mut mods = Vec::with_capacity(tokens.len().saturating_sub(1));
+        for (i, &t) in tokens.iter().enumerate() {
+            if i != pos {
+                mods.push(t);
+            }
+        }
+        (mods, tokens[pos])
+    } else {
+        let last = *tokens.last().expect("shortcut has at least one token");
+        (tokens[..tokens.len().saturating_sub(1)].to_vec(), last)
+    }
+}
+
 pub type HotkeyCallback = Box<dyn Fn(HotkeyEvent) + Send + Sync + 'static>;
 
 /// Non-grabbing X11 `query_keymap` global hotkey watcher.
@@ -144,13 +166,23 @@ impl Drop for X11HotkeyWatcher {
 #[cfg(target_os = "linux")]
 impl HotkeyBackend for X11HotkeyWatcher {
     fn register(&mut self, shortcut: &str, mode: HotkeyMode) -> Result<(), PlatformError> {
+        use x11rb::connection::Connection as _;
+
         self.unregister()?;
         let tokens = parse_shortcut(shortcut)?;
 
-        let (conn, _screen_num) = x11rb::connect(None)
+        let (conn, screen_num) = x11rb::connect(None)
             .map_err(|e| PlatformError::new(format!("X11 connect failed for hotkeys: {e}")))?;
 
         let groups = resolve_x11_keycodes(&conn, &tokens)?;
+        let (mod_tokens, trigger_token) = split_modifiers_and_trigger(&tokens);
+        let trigger_keycodes = resolve_x11_keycodes(&conn, &[trigger_token])?
+            .into_iter()
+            .next()
+            .unwrap_or_default();
+        let base_mods = modifier_mask_from_tokens(&mod_tokens);
+        let root = conn.setup().roots[screen_num].root;
+
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
         let cb_clone = Arc::clone(&self.callback);
@@ -158,12 +190,44 @@ impl HotkeyBackend for X11HotkeyWatcher {
         let handle = thread::Builder::new()
             .name("push2text-x11-hotkey".to_string())
             .spawn(move || {
-                use x11rb::protocol::xproto::ConnectionExt as _;
+                use x11rb::connection::Connection as _;
+                use x11rb::protocol::xproto::{ConnectionExt as _, GrabMode, ModMask};
+
+                // Passively grab the configured shortcut in ASYNC mode so X11 key
+                // auto-repeat events never reach or flicker the active window's cursor.
+                let lock_variants = [
+                    ModMask::from(0u16),
+                    ModMask::LOCK,
+                    ModMask::M2,
+                    ModMask::LOCK | ModMask::M2,
+                ];
+                let mut grabbed: Vec<(u8, ModMask)> = Vec::new();
+                for &kc in &trigger_keycodes {
+                    for &lock in &lock_variants {
+                        let mask = base_mods | lock;
+                        if let Ok(cookie) = conn.grab_key(
+                            false,
+                            root,
+                            mask,
+                            kc,
+                            GrabMode::ASYNC,
+                            GrabMode::ASYNC,
+                        ) {
+                            if cookie.check().is_ok() {
+                                grabbed.push((kc, mask));
+                            }
+                        }
+                    }
+                }
+                let _ = conn.flush();
 
                 let mut prev_pressed = false;
                 let mut toggle_recording = false;
 
                 while !stop_clone.load(Ordering::Relaxed) {
+                    // Drain any grabbed key press/release events so the X11 queue stays empty.
+                    while let Ok(Some(_)) = conn.poll_for_event() {}
+
                     if let Ok(cookie) = conn.query_keymap() {
                         if let Ok(reply) = cookie.reply() {
                             let is_pressed = groups.iter().all(|codes| {
@@ -200,6 +264,11 @@ impl HotkeyBackend for X11HotkeyWatcher {
                     }
                     thread::sleep(Duration::from_millis(15));
                 }
+
+                for (kc, mask) in grabbed {
+                    let _ = conn.ungrab_key(kc, root, mask);
+                }
+                let _ = conn.flush();
             })
             .map_err(|e| PlatformError::new(format!("failed to spawn hotkey thread: {e}")))?;
 
@@ -217,6 +286,22 @@ impl HotkeyBackend for X11HotkeyWatcher {
         self.active_shortcut = None;
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn modifier_mask_from_tokens(tokens: &[KeyToken]) -> x11rb::protocol::xproto::ModMask {
+    use x11rb::protocol::xproto::ModMask;
+    let mut mask = ModMask::from(0u16);
+    for token in tokens {
+        match token {
+            KeyToken::Ctrl => mask = mask | ModMask::CONTROL,
+            KeyToken::Shift => mask = mask | ModMask::SHIFT,
+            KeyToken::Alt | KeyToken::LeftAlt | KeyToken::RightAlt => mask = mask | ModMask::M1,
+            KeyToken::Super => mask = mask | ModMask::M4,
+            _ => {}
+        }
+    }
+    mask
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -316,5 +401,20 @@ mod tests {
         assert!(parse_shortcut("").is_err());
         assert!(parse_shortcut("F25").is_err());
         assert!(parse_shortcut("NonExistentKey").is_err());
+    }
+
+    #[test]
+    fn splits_modifiers_and_trigger_properly() {
+        let f8 = parse_shortcut("F8").unwrap();
+        assert_eq!(split_modifiers_and_trigger(&f8), (vec![], KeyToken::FnKey(8)));
+
+        let ralt = parse_shortcut("RightAlt").unwrap();
+        assert_eq!(split_modifiers_and_trigger(&ralt), (vec![], KeyToken::RightAlt));
+
+        let combo = parse_shortcut("Ctrl+Shift+Space").unwrap();
+        assert_eq!(
+            split_modifiers_and_trigger(&combo),
+            (vec![KeyToken::Ctrl, KeyToken::Shift], KeyToken::Space)
+        );
     }
 }
