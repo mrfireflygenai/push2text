@@ -1,5 +1,8 @@
-//! Audio input capture via `cpal`, 16 kHz resampling, and synthesized feedback chimes.
+//! Audio input capture (native PipeWire on Linux when available, `cpal` fallback),
+//! 16 kHz resampling, and synthesized feedback chimes.
 
+use std::io::Read;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -26,7 +29,6 @@ pub fn resample_to_16k(samples: &[f32], src_rate: u32) -> Vec<f32> {
     let mut out = Vec::with_capacity(out_len);
 
     if src_rate > TARGET_SAMPLE_RATE {
-        // Box-average within each source step window to suppress aliasing before linear interpolation.
         let half_win = (ratio * 0.5).max(1.0);
         for i in 0..out_len {
             let center = (i as f64) * ratio;
@@ -53,8 +55,117 @@ pub fn resample_to_16k(samples: &[f32], src_rate: u32) -> Vec<f32> {
     out
 }
 
-/// Cross-platform microphone input backed by `cpal`.
+/// Filter out noisy virtual ALSA plugin names that are not useful microphone choices.
+pub fn is_virtual_alsa_plugin(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "null"
+            | "lavrate"
+            | "samplerate"
+            | "speexrate"
+            | "speex"
+            | "upmix"
+            | "vdownmix"
+            | "jack"
+            | "oss"
+    ) || lower.starts_with("usbstream:")
+}
+
+/// Parse `pactl list sources` output into physical microphone entries, filtering out `.monitor` sources.
+pub fn parse_pactl_sources(
+    sources_output: &str,
+    default_source: Option<&str>,
+) -> Vec<AudioDeviceInfo> {
+    let default_name = default_source.map(str::trim).filter(|s| !s.is_empty());
+    let mut devices = Vec::new();
+    let mut cur_name: Option<String> = None;
+    let mut cur_desc: Option<String> = None;
+
+    let flush = |cur_name: &mut Option<String>,
+                 cur_desc: &mut Option<String>,
+                 out: &mut Vec<AudioDeviceInfo>| {
+        let Some(id) = cur_name.take() else {
+            *cur_desc = None;
+            return;
+        };
+        let desc = cur_desc.take().unwrap_or_else(|| id.clone());
+        if id.ends_with(".monitor") || desc.starts_with("Monitor of ") {
+            return;
+        }
+        let is_default = default_name == Some(id.as_str());
+        out.push(AudioDeviceInfo {
+            id,
+            name: desc,
+            is_default,
+        });
+    };
+
+    for line in sources_output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Source #") {
+            flush(&mut cur_name, &mut cur_desc, &mut devices);
+        } else if let Some(val) = trimmed.strip_prefix("Name:") {
+            cur_name = Some(val.trim().to_string());
+        } else if let Some(val) = trimmed.strip_prefix("Description:") {
+            cur_desc = Some(val.trim().to_string());
+        }
+    }
+    flush(&mut cur_name, &mut cur_desc, &mut devices);
+
+    // Put the system default microphone first.
+    devices.sort_by_key(|d| !d.is_default);
+    devices
+}
+
+fn command_exists(bin: &str) -> bool {
+    let Some(path_var) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| dir.join(bin).is_file())
+}
+
+#[cfg(target_os = "linux")]
+fn list_pipewire_devices() -> Option<Vec<AudioDeviceInfo>> {
+    if !command_exists("pactl") || !command_exists("pw-record") {
+        return None;
+    }
+
+    let default_out = Command::new("pactl")
+        .arg("get-default-source")
+        .output()
+        .ok()?;
+    let default_source = if default_out.status.success() {
+        Some(String::from_utf8_lossy(&default_out.stdout).into_owned())
+    } else {
+        None
+    };
+
+    let list_out = Command::new("pactl")
+        .args(["list", "sources"])
+        .output()
+        .ok()?;
+    if !list_out.status.success() {
+        return None;
+    }
+
+    let text = String::from_utf8_lossy(&list_out.stdout);
+    let devices = parse_pactl_sources(&text, default_source.as_deref());
+    if devices.is_empty() {
+        None
+    } else {
+        Some(devices)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn list_pipewire_devices() -> Option<Vec<AudioDeviceInfo>> {
+    None
+}
+
+/// Cross-platform microphone input (native PipeWire on Linux when available, `cpal` fallback).
 pub struct CpalAudioInput {
+    pw_child: Option<Child>,
     capture_thread: Option<JoinHandle<()>>,
     stop_flag: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
@@ -71,6 +182,7 @@ impl Default for CpalAudioInput {
 impl CpalAudioInput {
     pub fn new() -> Self {
         Self {
+            pw_child: None,
             capture_thread: None,
             stop_flag: Arc::new(AtomicBool::new(false)),
             buffer: Arc::new(Mutex::new(Vec::new())),
@@ -79,7 +191,117 @@ impl CpalAudioInput {
         }
     }
 
-    fn find_device(device_id: Option<&str>) -> Result<cpal::Device, PlatformError> {
+    fn cleanup_active(&mut self) {
+        self.stop_flag.store(true, Ordering::Relaxed);
+        if let Some(mut child) = self.pw_child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if let Some(handle) = self.capture_thread.take() {
+            let _ = handle.join();
+        }
+        self.rms_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+    }
+
+    fn start_pipewire_capture(&mut self, device_id: Option<&str>) -> Result<(), PlatformError> {
+        let mut cmd = Command::new("pw-record");
+        cmd.args(["--format=s16", "--rate=16000", "--channels=1"]);
+        if let Some(target) = device_id.filter(|s| !s.is_empty() && *s != "default") {
+            cmd.args(["--target", target]);
+        }
+        cmd.arg("-")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| PlatformError::new(format!("failed to start pw-record: {e}")))?;
+
+        // Catch immediate failures (e.g. invalid target or missing PipeWire daemon).
+        thread::sleep(Duration::from_millis(60));
+        if let Ok(Some(status)) = child.try_wait() {
+            let mut err_msg = String::new();
+            if let Some(mut err_pipe) = child.stderr.take() {
+                let _ = err_pipe.read_to_string(&mut err_msg);
+            }
+            return Err(PlatformError::new(format!(
+                "pw-record exited immediately ({status}): {}",
+                err_msg.trim()
+            )));
+        }
+
+        let mut stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| PlatformError::new("pw-record stdout unavailable"))?;
+
+        self.source_sample_rate
+            .store(TARGET_SAMPLE_RATE, Ordering::Relaxed);
+        let buf_ref = Arc::clone(&self.buffer);
+        let rms_ref = Arc::clone(&self.rms_bits);
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_clone = Arc::clone(&stop_flag);
+
+        let handle = thread::Builder::new()
+            .name("push2text-pw-capture".to_string())
+            .spawn(move || {
+                let mut raw = [0_u8; 640]; // 20 ms at 16 kHz mono s16le
+                let mut carry: Option<u8> = None;
+                let mut checked_header = false;
+
+                while !stop_clone.load(Ordering::Relaxed) {
+                    let n = match stdout.read(&mut raw) {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(_) => break,
+                    };
+
+                    let mut start_offset = 0_usize;
+                    if !checked_header {
+                        checked_header = true;
+                        if n >= 44 && &raw[..4] == b"RIFF" {
+                            start_offset = 44;
+                        }
+                    }
+
+                    let slice = &raw[start_offset..n];
+                    let mut mono = Vec::with_capacity(slice.len() / 2 + 1);
+                    let mut idx = 0_usize;
+
+                    if let Some(prev_b) = carry.take() {
+                        if let Some(&next_b) = slice.first() {
+                            let sample = i16::from_le_bytes([prev_b, next_b]);
+                            mono.push(f32::from(sample) / 32768.0);
+                            idx = 1;
+                        } else {
+                            carry = Some(prev_b);
+                        }
+                    }
+
+                    while idx + 1 < slice.len() {
+                        let sample = i16::from_le_bytes([slice[idx], slice[idx + 1]]);
+                        mono.push(f32::from(sample) / 32768.0);
+                        idx += 2;
+                    }
+                    if idx < slice.len() {
+                        carry = Some(slice[idx]);
+                    }
+
+                    if !mono.is_empty() {
+                        push_ready_mono(&mono, &buf_ref, &rms_ref);
+                    }
+                }
+            })
+            .map_err(|e| PlatformError::new(format!("failed to spawn pw reader thread: {e}")))?;
+
+        self.stop_flag = stop_flag;
+        self.pw_child = Some(child);
+        self.capture_thread = Some(handle);
+        Ok(())
+    }
+
+    fn find_cpal_input_device(device_id: Option<&str>) -> Result<cpal::Device, PlatformError> {
         let host = cpal::default_host();
         if let Some(target_id) = device_id.filter(|s| !s.is_empty() && *s != "default") {
             let devices = host
@@ -93,6 +315,21 @@ impl CpalAudioInput {
                 }
             }
         }
+
+        #[cfg(target_os = "linux")]
+        if let Ok(devices) = host.input_devices() {
+            let all: Vec<_> = devices.collect();
+            for preferred in ["pipewire", "pulse"] {
+                if let Some(dev) = all.iter().find(|d| {
+                    d.name()
+                        .map(|n| n.eq_ignore_ascii_case(preferred))
+                        .unwrap_or(false)
+                }) {
+                    return Ok(dev.clone());
+                }
+            }
+        }
+
         host.default_input_device()
             .ok_or_else(|| PlatformError::new("no default audio input device found"))
     }
@@ -100,15 +337,16 @@ impl CpalAudioInput {
 
 impl Drop for CpalAudioInput {
     fn drop(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.capture_thread.take() {
-            let _ = handle.join();
-        }
+        self.cleanup_active();
     }
 }
 
 impl AudioInput for CpalAudioInput {
     fn list_devices(&self) -> Result<Vec<AudioDeviceInfo>, PlatformError> {
+        if let Some(pw_devices) = list_pipewire_devices() {
+            return Ok(pw_devices);
+        }
+
         let host = cpal::default_host();
         let default_name = host
             .default_input_device()
@@ -121,6 +359,9 @@ impl AudioInput for CpalAudioInput {
         let mut list = Vec::new();
         for dev in devices {
             if let Ok(name) = dev.name() {
+                if is_virtual_alsa_plugin(&name) {
+                    continue;
+                }
                 let is_default = default_name.as_deref() == Some(name.as_str());
                 list.push(AudioDeviceInfo {
                     id: name.clone(),
@@ -133,16 +374,15 @@ impl AudioInput for CpalAudioInput {
     }
 
     fn start_capture(&mut self, device_id: Option<&str>) -> Result<(), PlatformError> {
-        // Stop any previous capture cleanly before starting a new one.
-        self.stop_flag.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.capture_thread.take() {
-            let _ = handle.join();
-        }
-
+        self.cleanup_active();
         if let Ok(mut buf) = self.buffer.lock() {
             buf.clear();
         }
-        self.rms_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+
+        #[cfg(target_os = "linux")]
+        if command_exists("pw-record") {
+            return self.start_pipewire_capture(device_id);
+        }
 
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_clone = Arc::clone(&stop_flag);
@@ -156,7 +396,7 @@ impl AudioInput for CpalAudioInput {
             .name("push2text-cpal-capture".to_string())
             .spawn(move || {
                 let build_res = (|| -> Result<cpal::Stream, PlatformError> {
-                    let device = Self::find_device(device_name.as_deref())?;
+                    let device = Self::find_cpal_input_device(device_name.as_deref())?;
                     let supported = device.default_input_config().map_err(|e| {
                         PlatformError::new(format!("cannot get default input config: {e}"))
                     })?;
@@ -204,6 +444,23 @@ impl AudioInput for CpalAudioInput {
                             )
                             .map_err(|e| {
                                 PlatformError::new(format!("build i16 input stream failed: {e}"))
+                            })?,
+                        SampleFormat::I32 => device
+                            .build_input_stream(
+                                &config,
+                                move |data: &[i32], _: &cpal::InputCallbackInfo| {
+                                    push_mono_chunk(
+                                        data.iter().map(|&s| (s as f32) / 2_147_483_648.0),
+                                        channels,
+                                        &buf_ref,
+                                        &rms_ref,
+                                    );
+                                },
+                                err_fn,
+                                None,
+                            )
+                            .map_err(|e| {
+                                PlatformError::new(format!("build i32 input stream failed: {e}"))
                             })?,
                         SampleFormat::U16 => device
                             .build_input_stream(
@@ -268,11 +525,7 @@ impl AudioInput for CpalAudioInput {
     }
 
     fn stop_capture(&mut self) -> Result<Vec<f32>, PlatformError> {
-        self.stop_flag.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.capture_thread.take() {
-            let _ = handle.join();
-        }
-        self.rms_bits.store(0.0_f32.to_bits(), Ordering::Relaxed);
+        self.cleanup_active();
 
         let raw = {
             let mut guard = self
@@ -314,27 +567,45 @@ fn push_mono_chunk<I>(
         }
     }
 
-    if mono.is_empty() {
-        return;
+    if !mono.is_empty() {
+        push_ready_mono(&mono, buf_ref, rms_ref);
     }
+}
 
+fn push_ready_mono(mono: &[f32], buf_ref: &Arc<Mutex<Vec<f32>>>, rms_ref: &Arc<AtomicU32>) {
     let sum_sq: f32 = mono.iter().map(|s| s * s).sum();
     let rms = (sum_sq / (mono.len() as f32)).sqrt().clamp(0.0, 1.0);
     rms_ref.store(rms.to_bits(), Ordering::Relaxed);
 
     if let Ok(mut guard) = buf_ref.lock() {
-        // Cap in-memory capture at ~5 minutes at 48 kHz to prevent unbounded growth.
         if guard.len() < 48_000 * 300 {
-            guard.extend_from_slice(&mono);
+            guard.extend_from_slice(mono);
         }
     }
+}
+
+fn find_preferred_output_device() -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    #[cfg(target_os = "linux")]
+    if let Ok(devices) = host.output_devices() {
+        let all: Vec<_> = devices.collect();
+        for preferred in ["pipewire", "pulse"] {
+            if let Some(dev) = all.iter().find(|d| {
+                d.name()
+                    .map(|n| n.eq_ignore_ascii_case(preferred))
+                    .unwrap_or(false)
+            }) {
+                return Some(dev.clone());
+            }
+        }
+    }
+    host.default_output_device()
 }
 
 /// Play a soft synthesized start or stop feedback chime on a detached background thread.
 pub fn play_feedback_tone(is_start: bool) {
     std::thread::spawn(move || {
-        let host = cpal::default_host();
-        let Some(device) = host.default_output_device() else {
+        let Some(device) = find_preferred_output_device() else {
             return;
         };
         let Ok(supported) = device.default_output_config() else {
@@ -426,5 +697,50 @@ mod tests {
         assert_eq!(out.len(), 16_000);
         let max_amp = out.iter().copied().map(f32::abs).fold(0.0_f32, f32::max);
         assert!(max_amp > 0.45 && max_amp <= 0.51, "max_amp={max_amp}");
+    }
+
+    #[test]
+    fn parse_pactl_sources_filters_monitors_and_marks_default() {
+        let sample = "\
+Source #2301
+\tName: alsa_output.pci.monitor
+\tDescription: Monitor of Built-in Audio
+Source #2302
+\tName: alsa_input.pci.analog
+\tDescription: Built-in Audio Analog Stereo
+Source #2303
+\tName: alsa_input.usb-046d_0821.analog-stereo
+\tDescription: HD Webcam C910 Analog Stereo
+";
+        let devs = parse_pactl_sources(sample, Some("alsa_input.usb-046d_0821.analog-stereo"));
+        assert_eq!(devs.len(), 2);
+        assert_eq!(devs[0].name, "HD Webcam C910 Analog Stereo");
+        assert!(devs[0].is_default);
+        assert_eq!(devs[1].name, "Built-in Audio Analog Stereo");
+        assert!(!devs[1].is_default);
+    }
+
+    #[test]
+    fn filters_virtual_alsa_plugins() {
+        assert!(is_virtual_alsa_plugin("speexrate"));
+        assert!(is_virtual_alsa_plugin("usbstream:CARD=NVidia"));
+        assert!(!is_virtual_alsa_plugin("pipewire"));
+        assert!(!is_virtual_alsa_plugin("default:CARD=S3"));
+    }
+
+    #[test]
+    #[ignore]
+    fn live_pipewire_capture_smoke() {
+        let mut input = CpalAudioInput::new();
+        let devs = input.list_devices().unwrap();
+        assert!(!devs.is_empty(), "expected at least one PipeWire mic");
+        input.start_capture(Some("default")).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        let samples = input.stop_capture().unwrap();
+        assert!(
+            samples.len() >= 4000,
+            "expected >= 4000 samples in 500ms, got {}",
+            samples.len()
+        );
     }
 }

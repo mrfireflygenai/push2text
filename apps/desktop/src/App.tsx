@@ -29,6 +29,7 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
 
   const loadAll = async () => {
     try {
@@ -48,7 +49,11 @@ export default function App() {
   useEffect(() => {
     void loadAll();
     const unlistenDictation = listen("dictation-completed", () => {
+      setLiveError(null);
       void invoke<HistoryEntry[]>("get_history").then(setHistory);
+    });
+    const unlistenError = listen<string>("dictation-error", (ev) => {
+      setLiveError(ev.payload);
     });
     const unlistenTab = listen<string>("open-tab", (ev) => {
       if (
@@ -62,6 +67,7 @@ export default function App() {
     });
     return () => {
       void unlistenDictation.then((f) => f());
+      void unlistenError.then((f) => f());
       void unlistenTab.then((f) => f());
     };
   }, []);
@@ -147,7 +153,19 @@ export default function App() {
         })}
       </nav>
 
-      <main className="flex-1 p-6 max-w-4xl w-full mx-auto">
+      <main className="flex-1 p-6 max-w-4xl w-full mx-auto space-y-4">
+        {liveError && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 flex items-center justify-between gap-3 text-xs text-rose-200">
+            <span>{liveError}</span>
+            <button
+              type="button"
+              onClick={() => setLiveError(null)}
+              className="text-rose-300 hover:text-white shrink-0"
+            >
+              Закрыть
+            </button>
+          </div>
+        )}
         {!settings ? (
           <div className="text-sm text-slate-400">Загрузка параметров…</div>
         ) : (

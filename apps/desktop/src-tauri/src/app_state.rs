@@ -243,7 +243,8 @@ fn handle_start(app: &AppHandle, state: &AppState) {
         });
 
     if let Err(err) = start_res {
-        state.set_last_error(Some(err));
+        state.set_last_error(Some(err.clone()));
+        let _ = app.emit("dictation-error", err);
         return;
     }
 
@@ -291,7 +292,9 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
         Ok(mut a) => match a.stop_capture() {
             Ok(s) => s,
             Err(e) => {
-                state.set_last_error(Some(e.to_string()));
+                let msg = e.to_string();
+                state.set_last_error(Some(msg.clone()));
+                let _ = app.emit("dictation-error", msg);
                 hide_overlay(app);
                 return;
             }
@@ -303,6 +306,9 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
     };
 
     if samples.is_empty() {
+        let msg = "Аудиозапись пуста — проверьте выбранный микрофон в Настройках".to_string();
+        state.set_last_error(Some(msg.clone()));
+        let _ = app.emit("dictation-error", msg);
         hide_overlay(app);
         return;
     }
@@ -317,9 +323,9 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
             }
         };
         let Some(engine) = engine_guard.as_mut() else {
-            state.set_last_error(Some(
-                "Модель ASR не загружена — проверьте путь в Настройках".to_string(),
-            ));
+            let msg = "Модель ASR не загружена — проверьте путь в Настройках".to_string();
+            state.set_last_error(Some(msg.clone()));
+            let _ = app.emit("dictation-error", msg);
             hide_overlay(app);
             return;
         };
@@ -331,7 +337,9 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
             if !res.text.is_empty() {
                 if let Err(err) = state.injector.inject_text(&res.text, &settings.paste_options())
                 {
-                    state.set_last_error(Some(err.to_string()));
+                    let msg = err.to_string();
+                    state.set_last_error(Some(msg.clone()));
+                    let _ = app.emit("dictation-error", msg);
                 } else {
                     state.set_last_error(None);
                 }
@@ -340,7 +348,9 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
             }
         }
         Err(err) => {
-            state.set_last_error(Some(err.to_string()));
+            let msg = err.to_string();
+            state.set_last_error(Some(msg.clone()));
+            let _ = app.emit("dictation-error", msg);
         }
     }
 
