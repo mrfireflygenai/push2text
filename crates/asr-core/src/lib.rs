@@ -1,21 +1,20 @@
 //! Offline CPU-only speech recognition core for Push2Text.
-//!
-//! Phase 0 defines the core configuration, text sanitization, and replacement
-//! primitives. Phase 1 adds ONNX Runtime inference for GigaAM-v4 and Silero VAD,
-//! HTK Mel preprocessing, and ONNX `external_data` path validation.
 
-use std::path::PathBuf;
+pub mod engine;
+pub mod error;
+pub mod features;
+pub mod onnx_guard;
+pub mod vad;
+pub mod vocab;
 
-/// Configuration for the local ASR + VAD pipeline.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AsrConfig {
-    /// Directory containing `model.onnx`, `model.weights`, `vocab.txt`, and `config.yaml`.
-    pub model_dir: PathBuf,
-    /// Path to `silero_vad.onnx`.
-    pub vad_model_path: PathBuf,
-    /// Number of intra-op CPU threads (`0` = automatic).
-    pub intra_op_threads: usize,
-}
+pub use engine::{AsrConfig, AsrEngine};
+pub use error::AsrError;
+pub use features::{build_htk_mel_filterbank, MelExtractor, SAMPLE_RATE};
+pub use onnx_guard::{
+    is_safe_external_data_location, sha256_file, validate_onnx_model, verify_sha256,
+};
+pub use vad::{split_audio_chunks_rms, trim_and_chunk_from_probs, SileroVad};
+pub use vocab::Vocab;
 
 /// Result of a single transcription pass.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,10 +23,18 @@ pub struct TranscriptionResult {
     pub text: String,
     /// Input audio duration in milliseconds.
     pub audio_duration_ms: u64,
-    /// End-to-end processing time (features + inference) in milliseconds.
+    /// VAD processing time in milliseconds.
+    pub vad_ms: u64,
+    /// Log-mel feature extraction time in milliseconds.
+    pub features_ms: u64,
+    /// ASR ONNX Runtime inference time in milliseconds.
+    pub infer_ms: u64,
+    /// End-to-end processing time (`vad_ms + features_ms + infer_ms`) in milliseconds.
     pub processing_ms: u64,
     /// Real-time factor (`processing_ms / audio_duration_ms`).
     pub rtf: f32,
+    /// Number of speech chunks evaluated.
+    pub chunks: usize,
 }
 
 /// User-defined text replacement rule applied after CTC decoding.
@@ -102,17 +109,6 @@ pub fn sanitize_for_paste(text: &str, allow_multiline: bool) -> String {
     collapsed.trim().to_string()
 }
 
-/// Validate a relative ONNX `external_data.location` value so it cannot escape the model directory.
-pub fn is_safe_external_data_location(location: &str) -> bool {
-    if location.is_empty() {
-        return false;
-    }
-    if location.contains('/') || location.contains('\\') || location.contains("..") {
-        return false;
-    }
-    !location.starts_with('.')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -136,7 +132,10 @@ mod tests {
             replacement: "GigaAM".to_string(),
             case_sensitive: false,
         }];
-        assert_eq!(apply_replacements("Модель ГигаАм работает", &rules), "Модель GigaAM работает");
+        assert_eq!(
+            apply_replacements("Модель ГигаАм работает", &rules),
+            "Модель GigaAM работает"
+        );
     }
 
     #[test]

@@ -8,3 +8,9 @@ repository.workspace = true
 description = "Offline CPU-only ASR and VAD pipeline core for Push2Text"
 
 [dependencies]
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
+rustfft = "6.4.1"
+sha2 = "0.11.3"
+
+[dev-dependencies]
+hound = "3.5.1"
