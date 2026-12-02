@@ -38,6 +38,7 @@ pub struct AppSettings {
     pub restore_delay_ms: u64,
     pub copy_only: bool,
     pub allow_multiline: bool,
+    pub append_trailing_space: bool,
     pub play_sounds: bool,
     pub autostart: bool,
     pub save_history: bool,
@@ -58,6 +59,7 @@ impl Default for AppSettings {
             restore_delay_ms: 150,
             copy_only: false,
             allow_multiline: false,
+            append_trailing_space: true,
             play_sounds: true,
             autostart: false,
             save_history: true,
@@ -84,6 +86,7 @@ impl AppSettings {
             restore_delay_ms: self.restore_delay_ms,
             copy_only: self.copy_only,
             allow_multiline: self.allow_multiline,
+            append_trailing_space: self.append_trailing_space,
         }
     }
 }

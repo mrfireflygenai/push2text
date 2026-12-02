@@ -72,6 +72,7 @@ pub struct PasteOptions {
     pub restore_delay_ms: u64,
     pub copy_only: bool,
     pub allow_multiline: bool,
+    pub append_trailing_space: bool,
 }
 
 impl Default for PasteOptions {
@@ -81,6 +82,7 @@ impl Default for PasteOptions {
             restore_delay_ms: 150,
             copy_only: false,
             allow_multiline: false,
+            append_trailing_space: true,
         }
     }
 }
@@ -104,6 +106,7 @@ mod tests {
     fn paste_options_defaults_are_safe() {
         let opts = PasteOptions::default();
         assert!(opts.restore_clipboard);
+        assert!(opts.append_trailing_space);
         assert!(!opts.copy_only);
         assert!(!opts.allow_multiline);
         assert!(opts.restore_delay_ms >= 100);

@@ -13,6 +13,7 @@ export interface AppSettings {
   restore_delay_ms: number;
   copy_only: boolean;
   allow_multiline: boolean;
+  append_trailing_space: boolean;
   play_sounds: boolean;
   autostart: boolean;
   save_history: boolean;

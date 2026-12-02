@@ -44,6 +44,29 @@ pub fn is_terminal_wm_class(wm_class: &str) -> bool {
         })
 }
 
+/// Prepare text for clipboard injection, optionally appending a single trailing space
+/// except in terminal windows or copy-only mode.
+pub fn prepare_paste_text(
+    text: &str,
+    append_trailing_space: bool,
+    is_terminal: bool,
+    copy_only: bool,
+) -> String {
+    if append_trailing_space
+        && !is_terminal
+        && !copy_only
+        && !text.is_empty()
+        && !text.ends_with(char::is_whitespace)
+    {
+        let mut out = String::with_capacity(text.len() + 1);
+        out.push_str(text);
+        out.push(' ');
+        out
+    } else {
+        text.to_string()
+    }
+}
+
 /// Active-window text injector keeping a persistent `arboard::Clipboard` handle.
 pub struct SystemTextInjector {
     clipboard: Mutex<Option<Clipboard>>,
@@ -98,13 +121,21 @@ impl TextInjector for SystemTextInjector {
             .as_mut()
             .ok_or_else(|| PlatformError::new("clipboard unavailable"))?;
 
+        let is_terminal = !options.copy_only && detect_active_terminal();
+        let payload = prepare_paste_text(
+            text,
+            options.append_trailing_space,
+            is_terminal,
+            options.copy_only,
+        );
+
         let prev_text = if options.restore_clipboard && !options.copy_only {
             cb.get_text().ok()
         } else {
             None
         };
 
-        cb.set_text(text.to_string())
+        cb.set_text(payload.clone())
             .map_err(|e| PlatformError::new(format!("clipboard set_text failed: {e}")))?;
 
         if options.copy_only {
@@ -113,14 +144,14 @@ impl TextInjector for SystemTextInjector {
 
         // Give the clipboard owner loop a moment before triggering Ctrl+V.
         thread::sleep(Duration::from_millis(50));
-        simulate_paste_shortcut()?;
+        simulate_paste_shortcut(is_terminal)?;
 
         if let Some(previous) = prev_text {
             let restore_wait = options.restore_delay_ms.max(250);
             thread::sleep(Duration::from_millis(restore_wait));
             // Only restore if the user did not copy something else in the meantime.
             if let Ok(current) = cb.get_text() {
-                if current == text {
+                if current == payload {
                     let _ = cb.set_text(previous);
                 }
             }
@@ -131,7 +162,23 @@ impl TextInjector for SystemTextInjector {
 }
 
 #[cfg(target_os = "linux")]
-fn simulate_paste_shortcut() -> Result<(), PlatformError> {
+fn detect_active_terminal() -> bool {
+    use x11rb::connection::Connection as _;
+
+    let Ok((conn, screen_num)) = x11rb::connect(None) else {
+        return false;
+    };
+    let root = conn.setup().roots[screen_num].root;
+    active_window_is_terminal(&conn, root)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn detect_active_terminal() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn simulate_paste_shortcut(use_shift: bool) -> Result<(), PlatformError> {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::xtest::ConnectionExt as _;
     use x11rb::wrapper::ConnectionExt as _;
@@ -140,7 +187,6 @@ fn simulate_paste_shortcut() -> Result<(), PlatformError> {
         .map_err(|e| PlatformError::new(format!("X11 connect failed for paste: {e}")))?;
 
     let root = conn.setup().roots[screen_num].root;
-    let use_shift = active_window_is_terminal(&conn, root);
 
     let ctrl_kc = find_keycode_for_keysym(&conn, 0xffe3)?; // Control_L
     let shift_kc = if use_shift {
@@ -248,7 +294,7 @@ fn find_keycode_for_keysym<C: x11rb::connection::Connection>(
 }
 
 #[cfg(not(target_os = "linux"))]
-fn simulate_paste_shortcut() -> Result<(), PlatformError> {
+fn simulate_paste_shortcut(_use_shift: bool) -> Result<(), PlatformError> {
     Err(PlatformError::new(
         "paste shortcut simulation is not yet implemented on this OS (planned for Phase 4)",
     ))
@@ -265,5 +311,15 @@ mod tests {
         assert!(is_terminal_wm_class("Alacritty\0Alacritty"));
         assert!(!is_terminal_wm_class("Navigator\0firefox"));
         assert!(!is_terminal_wm_class("code\0Code"));
+    }
+
+    #[test]
+    fn prepare_paste_text_appends_space_only_when_appropriate() {
+        assert_eq!(prepare_paste_text("Привет.", true, false, false), "Привет. ");
+        assert_eq!(prepare_paste_text("Привет. ", true, false, false), "Привет. ");
+        assert_eq!(prepare_paste_text("ls -la", true, true, false), "ls -la");
+        assert_eq!(prepare_paste_text("Привет.", true, false, true), "Привет.");
+        assert_eq!(prepare_paste_text("Привет.", false, false, false), "Привет.");
+        assert_eq!(prepare_paste_text("", true, false, false), "");
     }
 }

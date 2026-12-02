@@ -202,6 +202,21 @@ export function SettingsTab({
           <label className="flex items-center gap-2.5 cursor-pointer sm:col-span-2">
             <input
               type="checkbox"
+              checked={settings.append_trailing_space}
+              onChange={(e) => onChange({ ...settings, append_trailing_space: e.target.checked })}
+              className="rounded border-slate-600 bg-slate-950"
+            />
+            <span>
+              Добавлять пробел в конце фразы{" "}
+              <span className="text-xs text-slate-400">
+                (в терминалах и при «Только копировать» не добавляется)
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-center gap-2.5 cursor-pointer sm:col-span-2">
+            <input
+              type="checkbox"
               checked={settings.allow_multiline}
               onChange={(e) => onChange({ ...settings, allow_multiline: e.target.checked })}
               className="rounded border-slate-600 bg-slate-950"
