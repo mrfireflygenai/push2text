@@ -13,7 +13,10 @@ use crate::features::{MelExtractor, N_MELS, SAMPLE_RATE};
 use crate::onnx_guard::{validate_onnx_model, verify_sha256};
 use crate::vad::{split_audio_chunks_rms, SileroVad};
 use crate::vocab::Vocab;
-use crate::{apply_replacements, sanitize_for_paste, ReplacementRule, TranscriptionResult};
+use crate::{
+    apply_replacements, merge_chunk_texts, sanitize_for_paste, ReplacementRule,
+    TranscriptionResult,
+};
 
 static ORT_ENV: Mutex<Option<Environment>> = Mutex::new(None);
 
@@ -207,14 +210,14 @@ impl AsrEngine {
 
         let mut features_ms = 0.0_f64;
         let mut infer_ms = 0.0_f64;
-        let mut chunk_texts = Vec::with_capacity(chunks.len());
+        let mut chunk_texts: Vec<(String, bool)> = Vec::with_capacity(chunks.len());
 
         for chunk in &chunks {
-            if chunk.is_empty() {
+            if chunk.samples.is_empty() {
                 continue;
             }
             let t0 = Instant::now();
-            let (n_frames, feats) = self.mel.extract(chunk);
+            let (n_frames, feats) = self.mel.extract(&chunk.samples);
             let t1 = Instant::now();
 
             let signal_ref = TensorRef::from_array_view(([1usize, N_MELS, n_frames], feats.as_slice()))
@@ -251,11 +254,11 @@ impl AsrEngine {
 
             let decoded = self.vocab.decode_ctc(logits, steps, vocab_size);
             if !decoded.is_empty() {
-                chunk_texts.push(decoded);
+                chunk_texts.push((decoded, chunk.overlapped_prev));
             }
         }
 
-        let joined = chunk_texts.join(" ");
+        let joined = merge_chunk_texts(&chunk_texts);
         let replaced = apply_replacements(&joined, rules);
         let final_text = sanitize_for_paste(&replaced, allow_multiline);
 
