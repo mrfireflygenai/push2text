@@ -418,16 +418,23 @@ mod tests {
 
         // 1. Resolution via APPDIR
         assert_eq!(
-            discover_model_dir_with(None, Some(&root), None, None),
-            asr_dir.to_string_lossy()
+            fs::canonicalize(discover_model_dir_with(None, Some(&root), None, None)).unwrap(),
+            fs::canonicalize(&asr_dir).unwrap()
         );
         assert_eq!(
-            discover_vad_path_with(None, Some(&root), None, None),
-            vad_onnx.to_string_lossy()
+            fs::canonicalize(discover_vad_path_with(None, Some(&root), None, None)).unwrap(),
+            fs::canonicalize(&vad_onnx).unwrap()
         );
         assert_eq!(
-            discover_ort_path_with(None, Some(&root), None, None, "libonnxruntime.so"),
-            ort_so.to_string_lossy()
+            fs::canonicalize(discover_ort_path_with(
+                None,
+                Some(&root),
+                None,
+                None,
+                "libonnxruntime.so"
+            ))
+            .unwrap(),
+            fs::canonicalize(&ort_so).unwrap()
         );
 
         // 2. Resolution relative to exe_dir (usr/bin -> ../share & ../lib)
