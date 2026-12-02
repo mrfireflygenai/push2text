@@ -124,15 +124,32 @@ pub fn load_settings(paths: &StoragePaths) -> AppSettings {
         Err(_) => AppSettings::default(),
     };
 
-    // Allow environment variables to supply paths when settings fields are still empty.
-    if settings.model_dir.trim().is_empty() {
-        settings.model_dir = discover_default_model_dir();
+    // Allow environment variables or standard install paths to supply paths when empty or stale.
+    let model_dir_valid = !settings.model_dir.trim().is_empty()
+        && Path::new(settings.model_dir.trim()).join("model.onnx").is_file();
+    if !model_dir_valid {
+        let discovered = discover_default_model_dir();
+        if !discovered.is_empty() {
+            settings.model_dir = discovered;
+        }
     }
-    if settings.vad_model_path.trim().is_empty() {
-        settings.vad_model_path = discover_default_vad_path();
+
+    let vad_valid = !settings.vad_model_path.trim().is_empty()
+        && Path::new(settings.vad_model_path.trim()).is_file();
+    if !vad_valid {
+        let discovered = discover_default_vad_path();
+        if !discovered.is_empty() {
+            settings.vad_model_path = discovered;
+        }
     }
-    if settings.ort_dylib_path.trim().is_empty() {
-        settings.ort_dylib_path = discover_default_ort_path();
+
+    let ort_valid = !settings.ort_dylib_path.trim().is_empty()
+        && Path::new(settings.ort_dylib_path.trim()).is_file();
+    if !ort_valid {
+        let discovered = discover_default_ort_path();
+        if !discovered.is_empty() {
+            settings.ort_dylib_path = discovered;
+        }
     }
 
     settings
@@ -254,6 +271,9 @@ fn discover_default_ort_path() -> String {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("libonnxruntime.so"));
         }
+    }
+    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
+        candidates.push(proj.data_local_dir().join("libonnxruntime.so"));
     }
     #[cfg(target_os = "linux")]
     {
