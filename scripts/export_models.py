@@ -191,6 +191,7 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
             model_input=str(fp32_path),
             model_output=str(quant_tmp_path),
             weight_type=QuantType.QInt8,
+            op_types_to_quantize=["MatMul", "Gemm"],
         )
 
         # Normalize external data cleanly into relative 'model.weights'.
