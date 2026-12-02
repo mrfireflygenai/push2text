@@ -39,6 +39,7 @@ jobs:
 
   build-bundles:
     needs: [prepare-models]
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -132,7 +133,7 @@ jobs:
       - name: Build self-contained Linux bundles (.deb + .AppImage)
         if: runner.os == 'Linux'
         run: |
-          ./scripts/package_linux.sh --models-dir ./models --ort-lib ./libonnxruntime.so --bundles deb,appimage
+          ./scripts/package_linux.sh --models-dir "${{ github.workspace }}/models" --ort-lib "${{ github.workspace }}/libonnxruntime.so" --bundles deb,appimage
           mkdir -p dist-artifacts
           cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb dist-artifacts/
           cp apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage dist-artifacts/
@@ -142,7 +143,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          ./scripts/package_windows.ps1 -ModelsDir .\models -OrtLib .\onnxruntime.dll -Bundles "nsis,msi"
+          ./scripts/package_windows.ps1 -ModelsDir "${{ github.workspace }}\models" -OrtLib "${{ github.workspace }}\onnxruntime.dll" -Bundles "nsis,msi"
           New-Item -ItemType Directory -Force -Path dist-artifacts | Out-Null
           Copy-Item apps/desktop/src-tauri/target/release/bundle/nsis/*.exe dist-artifacts/
           Copy-Item apps/desktop/src-tauri/target/release/bundle/msi/*.msi dist-artifacts/
@@ -154,7 +155,7 @@ jobs:
       - name: Build self-contained macOS bundle (.dmg)
         if: runner.os == 'macOS'
         run: |
-          ./scripts/package_macos.sh --models-dir ./models --ort-lib ./libonnxruntime.dylib --bundles dmg
+          ./scripts/package_macos.sh --models-dir "${{ github.workspace }}/models" --ort-lib "${{ github.workspace }}/libonnxruntime.dylib" --bundles dmg
           mkdir -p dist-artifacts
           cp apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg dist-artifacts/
           (cd dist-artifacts && shasum -a 256 * > SHA256SUMS-macos.txt)

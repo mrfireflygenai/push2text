@@ -64,6 +64,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+if [[ "${LITE_MODE}" -eq 0 ]]; then
+  MODELS_DIR="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "${MODELS_DIR}")"
+  ORT_LIB="$(python3 -c 'import os, sys; print(os.path.abspath(sys.argv[1]))' "${ORT_LIB}")"
+fi
+
 echo "[1/3] Building frontend assets..."
 cd "${DESKTOP_DIR}"
 npm run build

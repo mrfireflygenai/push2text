@@ -34,6 +34,20 @@ if ([string]::IsNullOrWhiteSpace($OrtLib)) {
     }
 }
 
+if (-not $Lite) {
+    $CallerDir = (Get-Location).Path
+    if (-not [System.IO.Path]::IsPathRooted($ModelsDir)) {
+        $ModelsDir = [System.IO.Path]::GetFullPath((Join-Path $CallerDir $ModelsDir))
+    } else {
+        $ModelsDir = [System.IO.Path]::GetFullPath($ModelsDir)
+    }
+    if (-not [System.IO.Path]::IsPathRooted($OrtLib)) {
+        $OrtLib = [System.IO.Path]::GetFullPath((Join-Path $CallerDir $OrtLib))
+    } else {
+        $OrtLib = [System.IO.Path]::GetFullPath($OrtLib)
+    }
+}
+
 Write-Host "[1/3] Building frontend assets..."
 Push-Location $DesktopDir
 $TmpCfg = $null
@@ -68,7 +82,8 @@ try {
         }
         $TmpCfg = Join-Path ([System.IO.Path]::GetTempPath()) ("push2text-win-bundle-" + [System.Guid]::NewGuid().ToString() + ".json")
         $CfgObj = @{ bundle = @{ resources = $ResMap } }
-        $CfgObj | ConvertTo-Json -Depth 5 | Set-Content -Path $TmpCfg -Encoding UTF8
+        $JsonStr = $CfgObj | ConvertTo-Json -Depth 5
+        [System.IO.File]::WriteAllText($TmpCfg, $JsonStr)
         $TauriArgs += @("--config", $TmpCfg)
     }
 
