@@ -111,12 +111,13 @@ impl TextInjector for SystemTextInjector {
             return Ok(());
         }
 
-        // Give the clipboard owner loop a brief moment before triggering Ctrl+V.
-        thread::sleep(Duration::from_millis(35));
+        // Give the clipboard owner loop a moment before triggering Ctrl+V.
+        thread::sleep(Duration::from_millis(50));
         simulate_paste_shortcut()?;
 
         if let Some(previous) = prev_text {
-            thread::sleep(Duration::from_millis(options.restore_delay_ms));
+            let restore_wait = options.restore_delay_ms.max(250);
+            thread::sleep(Duration::from_millis(restore_wait));
             // Only restore if the user did not copy something else in the meantime.
             if let Ok(current) = cb.get_text() {
                 if current == text {

@@ -313,6 +313,12 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
         return;
     }
 
+    let peak = samples
+        .iter()
+        .copied()
+        .map(f32::abs)
+        .fold(0.0_f32, f32::max);
+
     let rules: Vec<ReplacementRule> = settings.replacements.iter().map(Into::into).collect();
     let result = {
         let mut engine_guard = match state.engine.lock() {
@@ -332,8 +338,27 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
         engine.transcribe(&samples, &rules, settings.allow_multiline)
     };
 
+    let _ = app.emit(
+        "overlay-state",
+        OverlayStatePayload {
+            status: "idle".to_string(),
+            rms: 0.0,
+        },
+    );
+    hide_overlay(app);
+    std::thread::sleep(Duration::from_millis(20));
+
     match result {
         Ok(res) => {
+            eprintln!(
+                "[push2text] audio={}ms peak={:.3} chunks={} vad={}ms asr={}ms chars={}",
+                res.audio_duration_ms,
+                peak,
+                res.chunks,
+                res.vad_ms,
+                res.infer_ms,
+                res.text.chars().count()
+            );
             if !res.text.is_empty() {
                 if let Err(err) = state.injector.inject_text(&res.text, &settings.paste_options())
                 {
@@ -349,19 +374,11 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
         }
         Err(err) => {
             let msg = err.to_string();
+            eprintln!("[push2text] transcription error: {msg}");
             state.set_last_error(Some(msg.clone()));
             let _ = app.emit("dictation-error", msg);
         }
     }
-
-    let _ = app.emit(
-        "overlay-state",
-        OverlayStatePayload {
-            status: "idle".to_string(),
-            rms: 0.0,
-        },
-    );
-    hide_overlay(app);
 }
 
 fn show_overlay(app: &AppHandle) {

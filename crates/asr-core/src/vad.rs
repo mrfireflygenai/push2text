@@ -13,8 +13,9 @@ use crate::onnx_guard::validate_onnx_model;
 pub const VAD_WINDOW_SAMPLES: usize = 512;
 pub const VAD_CONTEXT_SAMPLES: usize = 64;
 const VAD_STATE_LEN: usize = 2 * 1 * 128;
-const SPEECH_THRESHOLD: f32 = 0.35;
-const EDGE_PAD_MS: usize = 160;
+const SPEECH_THRESHOLD: f32 = 0.20;
+const EDGE_PAD_MS: usize = 250;
+const NON_SILENT_PEAK_THRESHOLD: f32 = 0.004;
 const MIN_CHUNK_MS: usize = 15_000;
 const MAX_CHUNK_MS: usize = 20_000;
 
@@ -115,6 +116,14 @@ pub fn trim_and_chunk_from_probs(audio_16k: &[f32], probs: &[f32]) -> Vec<Vec<f3
     let first_speech = probs.iter().position(|&p| p >= SPEECH_THRESHOLD);
     let last_speech = probs.iter().rposition(|&p| p >= SPEECH_THRESHOLD);
     let (Some(first_idx), Some(last_idx)) = (first_speech, last_speech) else {
+        let peak = audio_16k
+            .iter()
+            .copied()
+            .map(f32::abs)
+            .fold(0.0_f32, f32::max);
+        if peak >= NON_SILENT_PEAK_THRESHOLD {
+            return split_audio_chunks_rms(audio_16k);
+        }
         return Vec::new();
     };
 
@@ -246,5 +255,14 @@ mod tests {
         let audio = vec![0.2_f32; SAMPLE_RATE * 24];
         let chunks = split_audio_chunks_rms(&audio);
         assert_eq!(chunks.len(), 2);
+    }
+
+    #[test]
+    fn trim_falls_back_on_quiet_non_silent_audio() {
+        let audio = vec![0.02_f32; SAMPLE_RATE * 2];
+        let probs = vec![0.05_f32; 63];
+        let chunks = trim_and_chunk_from_probs(&audio, &probs);
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].len(), SAMPLE_RATE * 2);
     }
 }

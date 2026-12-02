@@ -1,7 +1,7 @@
 //! Audio input capture (native PipeWire on Linux when available, `cpal` fallback),
 //! 16 kHz resampling, and synthesized feedback chimes.
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -192,11 +192,25 @@ impl CpalAudioInput {
     }
 
     fn cleanup_active(&mut self) {
-        self.stop_flag.store(true, Ordering::Relaxed);
         if let Some(mut child) = self.pw_child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+            #[cfg(unix)]
+            {
+                let pid = child.id().to_string();
+                let _ = Command::new("kill").args(["-INT", &pid]).status();
+                let deadline = std::time::Instant::now() + Duration::from_millis(300);
+                while std::time::Instant::now() < deadline {
+                    if let Ok(Some(_)) = child.try_wait() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(15));
+                }
+            }
+            if child.try_wait().ok().flatten().is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         }
+        self.stop_flag.store(true, Ordering::Relaxed);
         if let Some(handle) = self.capture_thread.take() {
             let _ = handle.join();
         }
@@ -205,7 +219,12 @@ impl CpalAudioInput {
 
     fn start_pipewire_capture(&mut self, device_id: Option<&str>) -> Result<(), PlatformError> {
         let mut cmd = Command::new("pw-record");
-        cmd.args(["--format=s16", "--rate=16000", "--channels=1"]);
+        cmd.args([
+            "--latency=20ms",
+            "--format=s16",
+            "--rate=16000",
+            "--channels=1",
+        ]);
         if let Some(target) = device_id.filter(|s| !s.is_empty() && *s != "default") {
             cmd.args(["--target", target]);
         }
@@ -525,6 +544,10 @@ impl AudioInput for CpalAudioInput {
     }
 
     fn stop_capture(&mut self) -> Result<Vec<f32>, PlatformError> {
+        if self.pw_child.is_some() {
+            // Allow the final spoken syllable and PipeWire audio block to flush into stdout.
+            thread::sleep(Duration::from_millis(120));
+        }
         self.cleanup_active();
 
         let raw = {
@@ -602,9 +625,65 @@ fn find_preferred_output_device() -> Option<cpal::Device> {
     host.default_output_device()
 }
 
+#[cfg(target_os = "linux")]
+fn play_feedback_tone_pipewire(is_start: bool) -> bool {
+    if !command_exists("pw-play") {
+        return false;
+    }
+    let sample_rate = 16_000_u32;
+    let total_frames = (sample_rate as f32 * 0.065) as usize;
+    let data_bytes = (total_frames * 2) as u32;
+    let riff_size = 36_u32 + data_bytes;
+
+    let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_size.to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16_u32.to_le_bytes()); // PCM chunk size
+    wav.extend_from_slice(&1_u16.to_le_bytes()); // PCM format
+    wav.extend_from_slice(&1_u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&(sample_rate * 2).to_le_bytes()); // byte rate
+    wav.extend_from_slice(&2_u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&16_u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+
+    let f0 = if is_start { 520.0_f32 } else { 660.0_f32 };
+    let f1 = if is_start { 740.0_f32 } else { 440.0_f32 };
+    let mut phase = 0.0_f32;
+    for i in 0..total_frames {
+        let progress = (i as f32) / (total_frames as f32);
+        let freq = f0 + (f1 - f0) * progress;
+        let env = (std::f32::consts::PI * progress).sin();
+        phase += 2.0 * std::f32::consts::PI * freq / (sample_rate as f32);
+        let sample = (phase.sin() * env * 0.12 * 32767.0) as i16;
+        wav.extend_from_slice(&sample.to_le_bytes());
+    }
+
+    if let Ok(mut child) = Command::new("pw-play")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(&wav);
+        }
+        let _ = child.wait();
+    }
+    true
+}
+
 /// Play a soft synthesized start or stop feedback chime on a detached background thread.
 pub fn play_feedback_tone(is_start: bool) {
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        if play_feedback_tone_pipewire(is_start) {
+            return;
+        }
+
         let Some(device) = find_preferred_output_device() else {
             return;
         };
