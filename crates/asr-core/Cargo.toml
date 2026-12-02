@@ -1,0 +1,9 @@
+[package]
+name = "asr-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Offline CPU-only ASR and VAD pipeline core for Push2Text"
+
+[dependencies]

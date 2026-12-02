@@ -1,0 +1,24 @@
+# Build artifacts
+/target/
+**/target/
+apps/desktop/src-tauri/gen/
+apps/desktop/dist/
+apps/desktop/node_modules/
+
+# Clean-room ML models (reproduced via scripts/ or downloaded during CI release packaging)
+*.onnx
+*.weights
+*.bin
+*.pt
+*.pth
+*.tar
+*.deb
+
+# Audio test artifacts and local secrets
+*.wav
+*.mp3
+*.ogg
+.env
+.env.*
+.DS_Store
+Thumbs.db

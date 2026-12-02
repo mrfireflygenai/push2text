@@ -1,0 +1,9 @@
+[package]
+name = "platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-platform OS adapter traits (audio, hotkeys, paste, autostart) for Push2Text"
+
+[dependencies]

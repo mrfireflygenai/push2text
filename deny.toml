@@ -1,0 +1,43 @@
+# cargo-deny configuration for Push2Text
+# Enforces MIT-compatible licenses and strictly bans outbound network/HTTP/TLS crates.
+
+[advisories]
+version = 2
+yanked = "warn"
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "BSL-1.0",
+    "CC0-1.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+deny = [
+    { name = "reqwest", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "hyper", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "ureq", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "surf", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "curl", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "isahc", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "attohttpc", reason = "Push2Text forbids network/HTTP client crates" },
+    { name = "native-tls", reason = "Push2Text forbids TLS crates" },
+    { name = "rustls", reason = "Push2Text forbids TLS crates" },
+    { name = "openssl", reason = "Push2Text forbids OpenSSL crates" },
+    { name = "openssl-sys", reason = "Push2Text forbids OpenSSL sys crates" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
