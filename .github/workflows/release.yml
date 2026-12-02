@@ -16,13 +16,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
       - name: Export clean-room GigaAM-v4 INT8 ONNX & download verified Silero VAD
         run: |
           python3 -m venv .export-venv
           .export-venv/bin/python -m pip install --upgrade pip
           .export-venv/bin/python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          .export-venv/bin/python -m pip install --no-cache-dir onnx "onnxruntime>=1.22.0,<2" sentencepiece hydra-core omegaconf tqdm \
-            "git+https://github.com/salute-developers/GigaAM.git"
+          .export-venv/bin/python -m pip install --no-cache-dir "git+https://github.com/salute-developers/GigaAM.git"
           .export-venv/bin/python scripts/export_models.py --output-dir models --model-name v4_ctc
           .export-venv/bin/python scripts/export_models.py --output-dir models --verify-only
 
@@ -58,6 +62,11 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
       - name: Download verified model bundle
         uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
         with:
@@ -90,7 +99,7 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           python3 -m venv .ort-venv
-          .ort-venv/bin/python -m pip install --no-cache-dir "onnxruntime>=1.22.0,<2"
+          .ort-venv/bin/python -m pip install --no-cache-dir "onnxruntime==1.23.*"
           .ort-venv/bin/python - <<'PY'
           import shutil
           from pathlib import Path
@@ -113,7 +122,7 @@ jobs:
         shell: pwsh
         run: |
           python -m venv .ort-venv
-          .\.ort-venv\Scripts\python -m pip install --no-cache-dir "onnxruntime>=1.22.0,<2"
+          .\.ort-venv\Scripts\python -m pip install --no-cache-dir "onnxruntime==1.23.*"
           .\.ort-venv\Scripts\python -c "import shutil; from pathlib import Path; import onnxruntime as ort; src = Path(ort.__file__).parent / 'capi' / 'onnxruntime.dll'; assert src.is_file(); shutil.copy2(src, 'onnxruntime.dll'); print('Staged', src, src.stat().st_size)"
 
       - name: Install frontend dependencies
