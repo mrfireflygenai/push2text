@@ -12,7 +12,9 @@ pub use autostart::OsAutostart;
 pub use hotkey::{
     detect_display_server, parse_shortcut, DisplayServer, HotkeyEvent, KeyToken, X11HotkeyWatcher,
 };
-pub use paste::{is_terminal_wm_class, SystemTextInjector};
+pub use paste::{
+    is_terminal_wm_class, probe_wayland_paste_tools, SystemTextInjector, WaylandPasteTools,
+};
 
 /// Error returned by platform adapters.
 #[derive(Debug, Clone, PartialEq, Eq)]

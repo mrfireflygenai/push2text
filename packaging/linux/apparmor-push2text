@@ -1,0 +1,65 @@
+# AppArmor profile for Push2Text Desktop
+# Enforces zero IPv4/IPv6 network access while allowing local audio, display, and IPC sockets.
+# Install:
+#   sudo install -Dm644 packaging/linux/apparmor-push2text /etc/apparmor.d/usr.bin.push2text-desktop
+#   sudo apparmor_parser -r /etc/apparmor.d/usr.bin.push2text-desktop
+
+#include <tunables/global>
+
+profile push2text-desktop /usr/bin/push2text-desktop flags=(attach_disconnected) {
+  #include <abstractions/base>
+  #include <abstractions/audio>
+  #include <abstractions/dbus-session-strict>
+  #include <abstractions/fonts>
+  #include <abstractions/gnome>
+  #include <abstractions/X>
+  #include <abstractions/wayland>
+
+  # STRICT ZERO-NETWORK GUARANTEE: block all AF_INET / AF_INET6 / raw / packet network access.
+  deny network inet,
+  deny network inet6,
+  deny network raw,
+  deny network packet,
+
+  # Allow local Unix domain sockets only (X11, Wayland, PipeWire, D-Bus, push2text.sock).
+  network unix stream,
+  network unix dgram,
+
+  # Application binaries & shared libraries
+  /usr/bin/push2text-desktop mr,
+  /usr/lib/push2text/** mr,
+  /usr/share/push2text/** r,
+  /usr/local/lib/libonnxruntime*.so* mr,
+  /usr/lib/**/libonnxruntime*.so* mr,
+
+  # Local audio, clipboard, and Wayland paste helper tools (inherit confinement!)
+  /usr/bin/pw-record ix,
+  /usr/bin/pw-play ix,
+  /usr/bin/pactl ix,
+  /usr/bin/wl-copy ix,
+  /usr/bin/wl-paste ix,
+  /usr/bin/ydotool ix,
+  /usr/bin/wtype ix,
+
+  # User configuration, 0600 local history, autostart entry, and local models
+  owner @{HOME}/.config/push2text/ rw,
+  owner @{HOME}/.config/push2text/** rwk,
+  owner @{HOME}/.local/share/push2text/ rw,
+  owner @{HOME}/.local/share/push2text/** rwk,
+  owner @{HOME}/.config/autostart/ rw,
+  owner @{HOME}/.config/autostart/push2text.desktop rw,
+  owner @{HOME}/models/** r,
+
+  # Runtime local Unix socket ($XDG_RUNTIME_DIR/push2text.sock) & PipeWire runtime
+  owner @{run}/user/[0-9]*/push2text.sock rwk,
+  owner @{run}/user/[0-9]*/pipewire-[0-9]* rw,
+  owner @{run}/user/[0-9]*/pulse/** rwk,
+  owner /tmp/push2text-*/push2text.sock rwk,
+  owner /tmp/push2text-* rw,
+
+  # WebKitGTK / GLib runtime temp & ProcFS self inspection
+  @{PROC}/@{pid}/** r,
+  owner /dev/shm/** rw,
+  /etc/ld.so.cache r,
+  /etc/os-release r,
+}

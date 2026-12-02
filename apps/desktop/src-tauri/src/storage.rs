@@ -189,14 +189,24 @@ fn discover_default_model_dir() -> String {
             return val;
         }
     }
+    let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for rel in ["models/asr", "resources/models/asr"] {
-                let candidate = dir.join(rel);
-                if candidate.join("model.onnx").is_file() {
-                    return candidate.to_string_lossy().into_owned();
-                }
-            }
+            candidates.push(dir.join("models/asr"));
+            candidates.push(dir.join("resources/models/asr"));
+        }
+    }
+    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
+        candidates.push(proj.data_local_dir().join("models/asr"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        candidates.push(PathBuf::from("/usr/share/push2text/models/asr"));
+        candidates.push(PathBuf::from("/usr/lib/push2text/models/asr"));
+    }
+    for candidate in candidates {
+        if candidate.join("model.onnx").is_file() {
+            return candidate.to_string_lossy().into_owned();
         }
     }
     String::new()
@@ -209,14 +219,24 @@ fn discover_default_vad_path() -> String {
             return val;
         }
     }
+    let mut candidates = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            for rel in ["models/vad/silero_vad.onnx", "resources/models/vad/silero_vad.onnx"] {
-                let candidate = dir.join(rel);
-                if candidate.is_file() {
-                    return candidate.to_string_lossy().into_owned();
-                }
-            }
+            candidates.push(dir.join("models/vad/silero_vad.onnx"));
+            candidates.push(dir.join("resources/models/vad/silero_vad.onnx"));
+        }
+    }
+    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
+        candidates.push(proj.data_local_dir().join("models/vad/silero_vad.onnx"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        candidates.push(PathBuf::from("/usr/share/push2text/models/vad/silero_vad.onnx"));
+        candidates.push(PathBuf::from("/usr/lib/push2text/models/vad/silero_vad.onnx"));
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.to_string_lossy().into_owned();
         }
     }
     String::new()
@@ -227,6 +247,23 @@ fn discover_default_ort_path() -> String {
         let p = PathBuf::from(&val);
         if p.is_file() {
             return val;
+        }
+    }
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("libonnxruntime.so"));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        candidates.push(PathBuf::from("/usr/lib/push2text/libonnxruntime.so"));
+        candidates.push(PathBuf::from("/usr/local/lib/libonnxruntime.so"));
+        candidates.push(PathBuf::from("/usr/lib/libonnxruntime.so"));
+    }
+    for candidate in candidates {
+        if candidate.is_file() {
+            return candidate.to_string_lossy().into_owned();
         }
     }
     String::new()

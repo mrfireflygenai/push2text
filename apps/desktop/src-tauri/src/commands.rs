@@ -4,7 +4,10 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use asr_core::{sha256_file, validate_onnx_model, ReplacementRule};
-use platform::{detect_display_server, AudioInput, Autostart, DisplayServer, OsAutostart};
+use platform::{
+    detect_display_server, probe_wayland_paste_tools, AudioInput, Autostart, DisplayServer,
+    OsAutostart,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -325,24 +328,44 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     checks.push(vad_check);
 
     // 4. Hotkey backend
+    let ipc_active = state.ipc_guard.lock().map(|g| g.is_some()).unwrap_or(false);
     let hotkey_check = match state.hotkey.lock() {
         Ok(hk) => match hk.active_shortcut() {
             Some(sc) => DiagnosticCheck {
                 id: "hotkey".to_string(),
                 label: "Глобальный хоткей".to_string(),
                 status: "ok".to_string(),
-                detail: format!("Активен ({sc}, режим {})", settings.mode),
-            },
-            None => DiagnosticCheck {
-                id: "hotkey".to_string(),
-                label: "Глобальный хоткей".to_string(),
-                status: "warn".to_string(),
-                detail: if ds == "Wayland" {
-                    "Wayland-портал запланирован в Фазе 3".to_string()
+                detail: if ds == "Wayland" && ipc_active {
+                    format!(
+                        "XWayland ({sc}, {}) + локальный IPC (push2text-desktop --toggle)",
+                        settings.mode
+                    )
                 } else {
-                    "Хоткей не зарегистрирован".to_string()
+                    format!("Активен ({sc}, режим {})", settings.mode)
                 },
             },
+            None => {
+                if ds == "Wayland" {
+                    DiagnosticCheck {
+                        id: "hotkey".to_string(),
+                        label: "Глобальный хоткей".to_string(),
+                        status: if ipc_active { "ok" } else { "warn" }.to_string(),
+                        detail: if ipc_active {
+                            "Локальный IPC активен: назначьте хоткей ОС на push2text-desktop --toggle"
+                                .to_string()
+                        } else {
+                            "Локальный Unix-сокет IPC недоступен".to_string()
+                        },
+                    }
+                } else {
+                    DiagnosticCheck {
+                        id: "hotkey".to_string(),
+                        label: "Глобальный хоткей".to_string(),
+                        status: "warn".to_string(),
+                        detail: "Хоткей не зарегистрирован".to_string(),
+                    }
+                }
+            }
         },
         Err(_) => DiagnosticCheck {
             id: "hotkey".to_string(),
@@ -352,6 +375,26 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         },
     };
     checks.push(hotkey_check);
+
+    if ds == "Wayland" {
+        let wl = probe_wayland_paste_tools();
+        let has_clip = wl.has_wl_copy && wl.has_wl_paste;
+        let driver = wl.paste_driver.unwrap_or("нет ydotool/wtype");
+        let status = if has_clip && wl.paste_driver.is_some() {
+            "ok"
+        } else {
+            "warn"
+        };
+        checks.push(DiagnosticCheck {
+            id: "wayland_paste".to_string(),
+            label: "Автовставка Wayland".to_string(),
+            status: status.to_string(),
+            detail: format!(
+                "wl-copy/wl-paste: {}, ввод: {driver}",
+                if has_clip { "OK" } else { "не найдены (wl-clipboard)" }
+            ),
+        });
+    }
 
     // 5. Network isolation
     checks.push(DiagnosticCheck {

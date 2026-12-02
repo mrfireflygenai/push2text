@@ -144,6 +144,12 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
           </p>
         )}
         {sandboxError && <p className="text-xs text-rose-400">{sandboxError}</p>}
+
+        <p className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
+          <span className="font-medium text-sky-300">Совет по длинным текстам:</span> для
+          максимальной точности пунктуации и минимальной задержки рекомендуем диктовать фрагментами
+          не длиннее 1–2 минут (оптимально по 1–3 предложения за раз).
+        </p>
       </div>
 
       {/* 2. Context-aware OS Guide */}
@@ -159,8 +165,15 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
               разрешений.
             </li>
             <li>
-              На <strong>Wayland</strong> (Фаза 3) для вставки потребуются системный портал{" "}
-              <code>GlobalShortcuts</code> и <code>wl-copy</code> / <code>ydotool</code>.
+              На <strong>Wayland</strong> назначьте системный глобальный хоткей в настройках
+              композитора (GNOME / KDE / Sway / Hyprland) на команду{" "}
+              <code>push2text-desktop --toggle</code> (передача сигнала через локальный Unix-сокет{" "}
+              <code>$XDG_RUNTIME_DIR/push2text.sock</code>, без сети).
+            </li>
+            <li>
+              Для автовставки на <strong>Wayland</strong> установите пакеты{" "}
+              <code>wl-clipboard</code> (<code>wl-copy</code> / <code>wl-paste</code>) и{" "}
+              <code>ydotool</code> (или <code>wtype</code>).
             </li>
             <li>
               Скрытая история и настройки хранятся локально с правами <code>0600</code> (только
@@ -225,7 +238,7 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
         <p className="text-xs text-slate-300">
           Независимая проверка нулевого трафика на Linux:{" "}
           <code className="rounded bg-slate-950 px-1.5 py-0.5 text-emerald-300">
-            strace -f -e trace=network push2text
+            strace -f -e trace=network push2text-desktop
           </code>{" "}
           — ни одного исходящего соединения.
         </p>

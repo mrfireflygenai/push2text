@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-ci:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libasound2-dev \
+            libx11-dev \
+            libxtst-dev
+
+      - name: Run cargo-deny security & license check (workspace)
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
+        with:
+          command: check bans licenses sources
+
+      - name: Verify zero outbound network/TLS crates in desktop Linux build
+        run: |
+          if cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml -e normal --target x86_64-unknown-linux-gnu \
+            | grep -E "reqwest|hyper|ureq|surf|curl|isahc|attohttpc|native-tls|rustls|openssl"; then
+            echo "ERROR: Forbidden network/TLS crate detected in Linux runtime dependency tree!" >&2
+            exit 1
+          fi
+
+      - name: Run workspace unit tests
+        run: cargo test --workspace
+
+      - name: Run desktop unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Check desktop release binary with custom-protocol
+        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --release --features custom-protocol
+
+      - name: Verify Python clean-room export script syntax
+        run: |
+          python3 -m py_compile scripts/export_models.py
+          python3 scripts/export_models.py --help >/dev/null
+
+      - name: Clean-room check (no personal home paths committed)
+        run: |
+          if git grep -E "/home/[a-zA-Z0-9_-]+"; then
+            echo "ERROR: Personal home directory path committed to git!" >&2
+            exit 1
+          fi

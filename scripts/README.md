@@ -7,6 +7,41 @@
    * Target format: ONNX INT8 (`model.onnx`, `model.weights`, `vocab.txt`, `config.yaml`) for CPU execution via ONNX Runtime.
 2. **Silero VAD (Voice Activity Detection):**
    * Upstream repository: `https://github.com/snakers4/silero-vad` (MIT License)
-   * Target format: `silero_vad.onnx` (~1.8 MB).
+   * Target format: `silero_vad.onnx` (~2.2 MB, SHA-256 `f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31` for v5.1.2).
 
-Reproducible export and SHA-256 verification scripts will be added here in Phase 1 / Phase 3. Model binaries are excluded from git via `.gitignore` and bundled during release packaging.
+Model binaries are excluded from git via `.gitignore` and bundled during release packaging.
+
+## Prerequisites
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install torch onnx onnxruntime gigaam
+```
+
+## Export and Verification Usage
+
+```bash
+# Export GigaAM-v4 INT8 ONNX + download & verify Silero VAD into ./models
+python3 scripts/export_models.py --output-dir ./models
+
+# Download only Silero VAD (skip PyTorch ASR export)
+python3 scripts/export_models.py --output-dir ./models --skip-asr
+
+# Verify existing models, external_data path safety, and SHA256SUMS offline
+python3 scripts/export_models.py --output-dir ./models --verify-only
+```
+
+Expected layout:
+
+```text
+models/
+├── asr/
+│   ├── model.onnx
+│   ├── model.weights
+│   ├── vocab.txt
+│   └── config.yaml
+├── vad/
+│   └── silero_vad.onnx
+└── SHA256SUMS
+```

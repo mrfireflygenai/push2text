@@ -13,6 +13,7 @@ use platform::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
+use crate::ipc::{default_socket_path, start_ipc_server, IpcServerGuard};
 use crate::storage::{load_history, load_settings, save_history, AppSettings, HistoryEntry, StoragePaths};
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,6 +57,7 @@ pub struct AppState {
     pub audio: Mutex<CpalAudioInput>,
     pub injector: SystemTextInjector,
     pub hotkey: Mutex<X11HotkeyWatcher>,
+    pub ipc_guard: Mutex<Option<IpcServerGuard>>,
     pub is_recording: Arc<AtomicBool>,
     pub is_paused: Arc<AtomicBool>,
     pub last_error: Mutex<Option<String>>,
@@ -66,6 +68,14 @@ impl AppState {
         let paths = StoragePaths::resolve()?;
         let settings = load_settings(&paths);
         let history = load_history(&paths);
+
+        let ipc_guard = match start_ipc_server(default_socket_path(), hotkey_tx.clone()) {
+            Ok(guard) => Some(guard),
+            Err(err) => {
+                eprintln!("[push2text] IPC listener disabled: {err}");
+                None
+            }
+        };
 
         let watcher = X11HotkeyWatcher::new(move |ev| {
             let _ = hotkey_tx.send(ev);
@@ -79,6 +89,7 @@ impl AppState {
             audio: Mutex::new(CpalAudioInput::new()),
             injector: SystemTextInjector::new(),
             hotkey: Mutex::new(watcher),
+            ipc_guard: Mutex::new(ipc_guard),
             is_recording: Arc::new(AtomicBool::new(false)),
             is_paused: Arc::new(AtomicBool::new(false)),
             last_error: Mutex::new(None),
@@ -193,6 +204,13 @@ pub fn start_dictation_orchestrator(app: AppHandle, hotkey_rx: mpsc::Receiver<Ho
                 match event {
                     HotkeyEvent::StartRecording => handle_start(&app_for_keys, &state),
                     HotkeyEvent::StopRecording => handle_stop_and_paste(&app_for_keys, &state),
+                    HotkeyEvent::ToggleRecording => {
+                        if state.is_recording.load(Ordering::Relaxed) {
+                            handle_stop_and_paste(&app_for_keys, &state);
+                        } else {
+                            handle_start(&app_for_keys, &state);
+                        }
+                    }
                 }
             }
         })

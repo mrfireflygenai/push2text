@@ -41,6 +41,7 @@ pub fn detect_display_server() -> DisplayServer {
 pub enum HotkeyEvent {
     StartRecording,
     StopRecording,
+    ToggleRecording,
 }
 
 /// Normalized key token parsed from a shortcut string.
@@ -169,6 +170,12 @@ impl HotkeyBackend for X11HotkeyWatcher {
         use x11rb::connection::Connection as _;
 
         self.unregister()?;
+        if detect_display_server() == DisplayServer::Wayland && std::env::var_os("DISPLAY").is_none()
+        {
+            return Err(PlatformError::new(
+                "Wayland session without X11: bind a compositor shortcut to 'push2text-desktop --toggle' (local Unix socket IPC)",
+            ));
+        }
         let tokens = parse_shortcut(shortcut)?;
 
         let (conn, screen_num) = x11rb::connect(None)

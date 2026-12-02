@@ -2,6 +2,7 @@
 
 mod app_state;
 mod commands;
+mod ipc;
 mod storage;
 
 use std::sync::atomic::Ordering;
@@ -13,6 +14,39 @@ use tauri::{Emitter, Manager, WindowEvent};
 
 use app_state::{start_dictation_orchestrator, AppState};
 use platform::HotkeyEvent;
+
+/// Handle lightweight CLI flags (`--toggle`, `--version`, `--help`) without starting GTK/WebView.
+pub fn handle_cli_args() -> Option<i32> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--toggle" => {
+                let sock = ipc::default_socket_path();
+                match ipc::send_toggle_to(&sock) {
+                    Ok(()) => return Some(0),
+                    Err(err) => {
+                        eprintln!("push2text-desktop --toggle: {err}");
+                        return Some(1);
+                    }
+                }
+            }
+            "--version" | "-V" => {
+                println!("Push2Text {}", env!("CARGO_PKG_VERSION"));
+                return Some(0);
+            }
+            "--help" | "-h" => {
+                println!("Push2Text Desktop v{}", env!("CARGO_PKG_VERSION"));
+                println!("Usage: push2text-desktop [OPTIONS]");
+                println!("  --toggle       Toggle dictation on the running instance via local Unix socket");
+                println!("  --version, -V  Print version and exit");
+                println!("  --help, -h     Print this help and exit");
+                return Some(0);
+            }
+            _ => {}
+        }
+    }
+    None
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -57,6 +91,10 @@ pub fn run() {
                         st.is_paused.store(!prev, Ordering::Relaxed);
                     }
                     "quit" => {
+                        let st = app.state::<AppState>();
+                        if let Ok(mut guard) = st.ipc_guard.lock() {
+                            *guard = None;
+                        }
                         app.exit(0);
                     }
                     _ => {}

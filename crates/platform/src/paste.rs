@@ -1,12 +1,88 @@
 //! Clipboard-based active-window text injection with Linux terminal detection and restoration.
 
+use std::env;
+use std::path::Path;
 use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 use arboard::Clipboard;
 
+use crate::hotkey::{detect_display_server, DisplayServer};
 use crate::{PasteOptions, PlatformError, TextInjector};
+
+/// Availability summary of external Wayland clipboard and paste helpers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaylandPasteTools {
+    pub has_wl_copy: bool,
+    pub has_wl_paste: bool,
+    pub paste_driver: Option<&'static str>,
+}
+
+/// Check whether an executable `cmd` exists in `PATH` without spawning a shell helper.
+pub fn command_exists(cmd: &str) -> bool {
+    if cmd.is_empty() {
+        return false;
+    }
+    let path_var = match env::var_os("PATH") {
+        Some(v) => v,
+        None => return false,
+    };
+    env::split_paths(&path_var).any(|dir| is_executable_file(&dir.join(cmd)))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        if let Ok(meta) = path.metadata() {
+            return (meta.permissions().mode() & 0o111) != 0;
+        }
+        false
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+/// Probe availability of Wayland clipboard (`wl-copy`, `wl-paste`) and paste (`ydotool`, `wtype`) tools.
+pub fn probe_wayland_paste_tools() -> WaylandPasteTools {
+    let paste_driver = if command_exists("ydotool") {
+        Some("ydotool")
+    } else if command_exists("wtype") {
+        Some("wtype")
+    } else {
+        None
+    };
+
+    WaylandPasteTools {
+        has_wl_copy: command_exists("wl-copy"),
+        has_wl_paste: command_exists("wl-paste"),
+        paste_driver,
+    }
+}
+
+/// Build `ydotool key` arguments for `Ctrl+V` or `Ctrl+Shift+V` (Linux input-event-codes).
+pub fn wayland_ydotool_args(use_shift: bool) -> Vec<&'static str> {
+    if use_shift {
+        vec!["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]
+    } else {
+        vec!["key", "29:1", "47:1", "47:0", "29:0"]
+    }
+}
+
+/// Build `wtype` arguments for `Ctrl+V` or `Ctrl+Shift+V`.
+pub fn wayland_wtype_args(use_shift: bool) -> Vec<&'static str> {
+    if use_shift {
+        vec!["-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl"]
+    } else {
+        vec!["-M", "ctrl", "v", "-m", "ctrl"]
+    }
+}
 
 const TERMINAL_CLASSES: &[&str] = &[
     "gnome-terminal",
@@ -87,6 +163,11 @@ impl SystemTextInjector {
 
     /// Copy text directly to the system clipboard without simulating paste.
     pub fn copy_to_clipboard(&self, text: &str) -> Result<(), PlatformError> {
+        #[cfg(target_os = "linux")]
+        if detect_display_server() == DisplayServer::Wayland {
+            return wayland_set_clipboard(text);
+        }
+
         let mut guard = self
             .clipboard
             .lock()
@@ -107,6 +188,11 @@ impl SystemTextInjector {
 
 impl TextInjector for SystemTextInjector {
     fn inject_text(&self, text: &str, options: &PasteOptions) -> Result<(), PlatformError> {
+        #[cfg(target_os = "linux")]
+        if detect_display_server() == DisplayServer::Wayland {
+            return inject_text_wayland(text, options);
+        }
+
         let mut guard = self
             .clipboard
             .lock()
@@ -159,6 +245,123 @@ impl TextInjector for SystemTextInjector {
 
         Ok(())
     }
+}
+
+#[cfg(target_os = "linux")]
+fn inject_text_wayland(text: &str, options: &PasteOptions) -> Result<(), PlatformError> {
+    let is_terminal = !options.copy_only && detect_active_terminal();
+    let payload = prepare_paste_text(
+        text,
+        options.append_trailing_space,
+        is_terminal,
+        options.copy_only,
+    );
+
+    let prev_text = if options.restore_clipboard && !options.copy_only {
+        wayland_get_clipboard()
+    } else {
+        None
+    };
+
+    wayland_set_clipboard(&payload)?;
+
+    if options.copy_only {
+        return Ok(());
+    }
+
+    thread::sleep(Duration::from_millis(50));
+    simulate_wayland_paste(is_terminal)?;
+
+    if let Some(previous) = prev_text {
+        let restore_wait = options.restore_delay_ms.max(250);
+        thread::sleep(Duration::from_millis(restore_wait));
+        if wayland_get_clipboard().as_deref() == Some(payload.as_str()) {
+            let _ = wayland_set_clipboard(&previous);
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_get_clipboard() -> Option<String> {
+    use std::process::{Command, Stdio};
+
+    let output = Command::new("wl-paste")
+        .arg("--no-newline")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_set_clipboard(text: &str) -> Result<(), PlatformError> {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    // stdout and stderr MUST be null because wl-copy forks a background selection holder
+    // that inherits pipes and would otherwise stall wait().
+    let mut child = Command::new("wl-copy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| PlatformError::new(format!("wl-copy unavailable (install wl-clipboard): {e}")))?;
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|e| PlatformError::new(format!("wl-copy stdin write failed: {e}")))?;
+    }
+
+    let status = child
+        .wait()
+        .map_err(|e| PlatformError::new(format!("wl-copy wait failed: {e}")))?;
+    if !status.success() {
+        return Err(PlatformError::new(format!("wl-copy exited with {status}")));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn simulate_wayland_paste(use_shift: bool) -> Result<(), PlatformError> {
+    use std::process::{Command, Stdio};
+
+    if command_exists("ydotool") {
+        let args = wayland_ydotool_args(use_shift);
+        if let Ok(status) = Command::new("ydotool")
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+    }
+
+    if command_exists("wtype") {
+        let args = wayland_wtype_args(use_shift);
+        if let Ok(status) = Command::new("wtype")
+            .args(&args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+        {
+            if status.success() {
+                return Ok(());
+            }
+        }
+    }
+
+    Err(PlatformError::new(
+        "Wayland paste failed: install and enable ydotool (ydotoold) or wtype",
+    ))
 }
 
 #[cfg(target_os = "linux")]
@@ -321,5 +524,30 @@ mod tests {
         assert_eq!(prepare_paste_text("Привет.", true, false, true), "Привет.");
         assert_eq!(prepare_paste_text("Привет.", false, false, false), "Привет.");
         assert_eq!(prepare_paste_text("", true, false, false), "");
+    }
+
+    #[test]
+    fn builds_wayland_paste_arguments() {
+        assert_eq!(
+            wayland_ydotool_args(false),
+            vec!["key", "29:1", "47:1", "47:0", "29:0"]
+        );
+        assert_eq!(
+            wayland_ydotool_args(true),
+            vec!["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]
+        );
+        assert_eq!(wayland_wtype_args(false), vec!["-M", "ctrl", "v", "-m", "ctrl"]);
+        assert_eq!(
+            wayland_wtype_args(true),
+            vec!["-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl"]
+        );
+    }
+
+    #[test]
+    fn probes_command_existence_safely() {
+        assert!(!command_exists(""));
+        assert!(!command_exists("push2text_nonexistent_binary_xyz_123"));
+        #[cfg(unix)]
+        assert!(command_exists("sh"));
     }
 }
