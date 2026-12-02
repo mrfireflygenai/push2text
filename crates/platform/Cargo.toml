@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Cross-platform OS adapter traits (audio, hotkeys, paste, autostart) for Push2Text"
+description = "Cross-platform OS adapter implementations (audio, hotkeys, paste, autostart) for Push2Text"
 
 [dependencies]
+arboard = { version = "3.7", default-features = false }
+cpal = "0.15"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.14", features = ["xtest"] }

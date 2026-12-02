@@ -1,4 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  AppSettings,
+  AudioDeviceDto,
+  HistoryEntry,
+  ReplacementRuleDto,
+} from "./types";
+import { SettingsTab } from "./components/SettingsTab";
+import { HistoryTab } from "./components/HistoryTab";
+import { ReplacementsTab } from "./components/ReplacementsTab";
+import { HelpTab } from "./components/HelpTab";
 
 type TabId = "settings" | "history" | "replacements" | "help";
 
@@ -11,10 +23,99 @@ const TABS: { id: TabId; label: string }[] = [
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("settings");
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [devices, setDevices] = useState<AudioDeviceDto[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const loadAll = async () => {
+    try {
+      const [st, devs, hist] = await Promise.all([
+        invoke<AppSettings>("get_settings"),
+        invoke<AudioDeviceDto[]>("list_audio_devices"),
+        invoke<HistoryEntry[]>("get_history"),
+      ]);
+      setSettings(st);
+      setDevices(devs);
+      setHistory(hist);
+    } catch (e) {
+      setErrorMsg(String(e));
+    }
+  };
+
+  useEffect(() => {
+    void loadAll();
+    const unlistenDictation = listen("dictation-completed", () => {
+      void invoke<HistoryEntry[]>("get_history").then(setHistory);
+    });
+    const unlistenTab = listen<string>("open-tab", (ev) => {
+      if (
+        ev.payload === "settings" ||
+        ev.payload === "history" ||
+        ev.payload === "replacements" ||
+        ev.payload === "help"
+      ) {
+        setActiveTab(ev.payload);
+      }
+    });
+    return () => {
+      void unlistenDictation.then((f) => f());
+      void unlistenTab.then((f) => f());
+    };
+  }, []);
+
+  const persistSettings = async (next: AppSettings) => {
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const saved = await invoke<AppSettings>("save_settings_cmd", { newSettings: next });
+      setSettings(saved);
+      setStatusMsg("Настройки сохранены и применены");
+    } catch (e) {
+      setErrorMsg(String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopy = (text: string) => {
+    void invoke("copy_text", { text });
+  };
+
+  const handleClearHistory = async () => {
+    await invoke("clear_history");
+    setHistory([]);
+  };
+
+  const handleToggleSaveHistory = (enabled: boolean) => {
+    if (!settings) return;
+    const next = { ...settings, save_history: enabled };
+    setSettings(next);
+    void persistSettings(next);
+  };
+
+  const handleSaveRules = (nextRules: ReplacementRuleDto[]) => {
+    if (!settings) return;
+    const next = { ...settings, replacements: nextRules };
+    setSettings(next);
+    void persistSettings(next);
+  };
+
+  const refreshDevices = async () => {
+    try {
+      const devs = await invoke<AudioDeviceDto[]>("list_audio_devices");
+      setDevices(devs);
+    } catch (e) {
+      setErrorMsg(String(e));
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
-      <header className="border-b border-slate-800 px-6 py-4 flex items-center justify-between">
+      <header className="border-b border-slate-800 px-6 py-4 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Push2Text</h1>
           <p className="text-xs text-slate-400">
@@ -46,41 +147,42 @@ export default function App() {
         })}
       </nav>
 
-      <main className="flex-1 p-6 max-w-3xl w-full mx-auto">
-        {activeTab === "settings" && (
-          <section className="space-y-4">
-            <h2 className="text-base font-medium">Основные параметры (каркас Фазы 0)</h2>
-            <p className="text-sm text-slate-400">
-              Здесь будут выбор микрофона, настройка Push-to-Talk / Toggle, потоки CPU и импорт локальной модели.
-            </p>
-          </section>
-        )}
-
-        {activeTab === "history" && (
-          <section className="space-y-4">
-            <h2 className="text-base font-medium">Локальная история диктовок</h2>
-            <p className="text-sm text-slate-400">
-              Хранится исключительно локально с правами 0600 (доступно только владельцу) с режимом «не сохранять».
-            </p>
-          </section>
-        )}
-
-        {activeTab === "replacements" && (
-          <section className="space-y-4">
-            <h2 className="text-base font-medium">Словарь автозамен</h2>
-            <p className="text-sm text-slate-400">
-              Правила замены терминов, аббревиатур и частых описок после распознавания.
-            </p>
-          </section>
-        )}
-
-        {activeTab === "help" && (
-          <section className="space-y-4">
-            <h2 className="text-base font-medium">Офлайн-помощь и самодиагностика</h2>
-            <p className="text-sm text-slate-400">
-              Встроенная проверка микрофона, SHA-256 моделей, инструкция под вашу ОС и безопасный диагностический отчёт.
-            </p>
-          </section>
+      <main className="flex-1 p-6 max-w-4xl w-full mx-auto">
+        {!settings ? (
+          <div className="text-sm text-slate-400">Загрузка параметров…</div>
+        ) : (
+          <>
+            {activeTab === "settings" && (
+              <SettingsTab
+                settings={settings}
+                devices={devices}
+                saving={saving}
+                statusMsg={statusMsg}
+                errorMsg={errorMsg}
+                onChange={setSettings}
+                onSave={() => void persistSettings(settings)}
+                onRefreshDevices={() => void refreshDevices()}
+              />
+            )}
+            {activeTab === "history" && (
+              <HistoryTab
+                entries={history}
+                saveHistory={settings.save_history}
+                onToggleSaveHistory={handleToggleSaveHistory}
+                onCopy={handleCopy}
+                onClear={() => void handleClearHistory()}
+              />
+            )}
+            {activeTab === "replacements" && (
+              <ReplacementsTab
+                rules={settings.replacements}
+                onSaveRules={handleSaveRules}
+              />
+            )}
+            {activeTab === "help" && (
+              <HelpTab settings={settings} onCopyText={handleCopy} />
+            )}
+          </>
         )}
       </main>
     </div>

@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default minimal capabilities for Push2Text main window",
-  "windows": ["main"],
+  "description": "Default minimal capabilities for Push2Text main and overlay windows",
+  "windows": ["main", "overlay"],
   "permissions": [
     "core:default"
   ]

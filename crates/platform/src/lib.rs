@@ -1,10 +1,18 @@
-//! Cross-platform OS adapter traits for Push2Text.
-//!
-//! Isolates OS-specific behavior (audio capture, global hotkeys, clipboard/key
-//! paste, and autostart) behind platform-agnostic traits so Linux (X11/Wayland),
-//! Windows, and macOS backends can evolve cleanly.
+//! Cross-platform OS adapter traits and concrete implementations for Push2Text.
+
+pub mod audio;
+pub mod autostart;
+pub mod hotkey;
+pub mod paste;
 
 use std::fmt;
+
+pub use audio::{play_feedback_tone, resample_to_16k, CpalAudioInput, TARGET_SAMPLE_RATE};
+pub use autostart::OsAutostart;
+pub use hotkey::{
+    detect_display_server, parse_shortcut, DisplayServer, HotkeyEvent, KeyToken, X11HotkeyWatcher,
+};
+pub use paste::{is_terminal_wm_class, SystemTextInjector};
 
 /// Error returned by platform adapters.
 #[derive(Debug, Clone, PartialEq, Eq)]
