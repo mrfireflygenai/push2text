@@ -59,7 +59,8 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 # 2. Clean-room экспорт и проверка SHA-256 моделей (GigaAM-v4 + Silero VAD)
 python3 scripts/export_models.py --output-dir ./models
 
-# 3. Сборка фронтенда и .deb-пакета
+# 3. Сборка автономных офлайн-пакетов .deb и .AppImage («всё включено» — с моделями и ONNX Runtime)
+# (флаг --lite собирает облегчённые пакеты без моделей внутри)
 ./scripts/package_linux.sh
 
 # 4. Установка строгого профиля AppArmor (запрет любой IP-сети на уровне ядра)

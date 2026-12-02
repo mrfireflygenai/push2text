@@ -200,27 +200,55 @@ fn write_private_file(path: &Path, data: &[u8]) -> Result<(), String> {
 }
 
 fn discover_default_model_dir() -> String {
-    if let Ok(val) = std::env::var("PUSH2TEXT_MODEL_DIR") {
-        let p = PathBuf::from(&val);
-        if p.join("model.onnx").is_file() {
-            return val;
+    let env_val = std::env::var("PUSH2TEXT_MODEL_DIR").ok();
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let data_dir = ProjectDirs::from("org", "push2text", "Push2Text")
+        .map(|proj| proj.data_local_dir().to_path_buf());
+
+    discover_model_dir_with(
+        env_val.as_deref(),
+        appdir.as_deref(),
+        exe_dir.as_deref(),
+        data_dir.as_deref(),
+    )
+}
+
+fn discover_model_dir_with(
+    env_val: Option<&str>,
+    appdir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> String {
+    if let Some(val) = env_val {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).join("model.onnx").is_file() {
+            return trimmed.to_string();
         }
     }
+
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("models/asr"));
-            candidates.push(dir.join("resources/models/asr"));
-        }
+    if let Some(root) = appdir {
+        candidates.push(root.join("usr/share/push2text/models/asr"));
+        candidates.push(root.join("usr/lib/push2text/models/asr"));
     }
-    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
-        candidates.push(proj.data_local_dir().join("models/asr"));
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("models/asr"));
+        candidates.push(dir.join("resources/models/asr"));
+        candidates.push(dir.join("../share/push2text/models/asr"));
+        candidates.push(dir.join("../lib/push2text/models/asr"));
+    }
+    if let Some(data) = data_dir {
+        candidates.push(data.join("models/asr"));
     }
     #[cfg(target_os = "linux")]
     {
         candidates.push(PathBuf::from("/usr/share/push2text/models/asr"));
         candidates.push(PathBuf::from("/usr/lib/push2text/models/asr"));
     }
+
     for candidate in candidates {
         if candidate.join("model.onnx").is_file() {
             return candidate.to_string_lossy().into_owned();
@@ -230,27 +258,55 @@ fn discover_default_model_dir() -> String {
 }
 
 fn discover_default_vad_path() -> String {
-    if let Ok(val) = std::env::var("PUSH2TEXT_VAD_MODEL") {
-        let p = PathBuf::from(&val);
-        if p.is_file() {
-            return val;
+    let env_val = std::env::var("PUSH2TEXT_VAD_MODEL").ok();
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let data_dir = ProjectDirs::from("org", "push2text", "Push2Text")
+        .map(|proj| proj.data_local_dir().to_path_buf());
+
+    discover_vad_path_with(
+        env_val.as_deref(),
+        appdir.as_deref(),
+        exe_dir.as_deref(),
+        data_dir.as_deref(),
+    )
+}
+
+fn discover_vad_path_with(
+    env_val: Option<&str>,
+    appdir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> String {
+    if let Some(val) = env_val {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return trimmed.to_string();
         }
     }
+
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("models/vad/silero_vad.onnx"));
-            candidates.push(dir.join("resources/models/vad/silero_vad.onnx"));
-        }
+    if let Some(root) = appdir {
+        candidates.push(root.join("usr/share/push2text/models/vad/silero_vad.onnx"));
+        candidates.push(root.join("usr/lib/push2text/models/vad/silero_vad.onnx"));
     }
-    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
-        candidates.push(proj.data_local_dir().join("models/vad/silero_vad.onnx"));
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("models/vad/silero_vad.onnx"));
+        candidates.push(dir.join("resources/models/vad/silero_vad.onnx"));
+        candidates.push(dir.join("../share/push2text/models/vad/silero_vad.onnx"));
+        candidates.push(dir.join("../lib/push2text/models/vad/silero_vad.onnx"));
+    }
+    if let Some(data) = data_dir {
+        candidates.push(data.join("models/vad/silero_vad.onnx"));
     }
     #[cfg(target_os = "linux")]
     {
         candidates.push(PathBuf::from("/usr/share/push2text/models/vad/silero_vad.onnx"));
         candidates.push(PathBuf::from("/usr/lib/push2text/models/vad/silero_vad.onnx"));
     }
+
     for candidate in candidates {
         if candidate.is_file() {
             return candidate.to_string_lossy().into_owned();
@@ -260,20 +316,47 @@ fn discover_default_vad_path() -> String {
 }
 
 fn discover_default_ort_path() -> String {
-    if let Ok(val) = std::env::var("ORT_DYLIB_PATH") {
-        let p = PathBuf::from(&val);
-        if p.is_file() {
-            return val;
+    let env_val = std::env::var("ORT_DYLIB_PATH").ok();
+    let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let data_dir = ProjectDirs::from("org", "push2text", "Push2Text")
+        .map(|proj| proj.data_local_dir().to_path_buf());
+
+    discover_ort_path_with(
+        env_val.as_deref(),
+        appdir.as_deref(),
+        exe_dir.as_deref(),
+        data_dir.as_deref(),
+    )
+}
+
+fn discover_ort_path_with(
+    env_val: Option<&str>,
+    appdir: Option<&Path>,
+    exe_dir: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> String {
+    if let Some(val) = env_val {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return trimmed.to_string();
         }
     }
+
     let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("libonnxruntime.so"));
-        }
+    if let Some(root) = appdir {
+        candidates.push(root.join("usr/lib/push2text/libonnxruntime.so"));
+        candidates.push(root.join("usr/lib/libonnxruntime.so"));
     }
-    if let Some(proj) = ProjectDirs::from("org", "push2text", "Push2Text") {
-        candidates.push(proj.data_local_dir().join("libonnxruntime.so"));
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("libonnxruntime.so"));
+        candidates.push(dir.join("../lib/push2text/libonnxruntime.so"));
+        candidates.push(dir.join("../lib/libonnxruntime.so"));
+    }
+    if let Some(data) = data_dir {
+        candidates.push(data.join("libonnxruntime.so"));
     }
     #[cfg(target_os = "linux")]
     {
@@ -281,10 +364,68 @@ fn discover_default_ort_path() -> String {
         candidates.push(PathBuf::from("/usr/local/lib/libonnxruntime.so"));
         candidates.push(PathBuf::from("/usr/lib/libonnxruntime.so"));
     }
+
     for candidate in candidates {
         if candidate.is_file() {
             return candidate.to_string_lossy().into_owned();
         }
     }
     String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn discovers_appimage_and_relative_bundle_assets() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("push2text-appdir-test-{nanos}"));
+        let exe_dir = root.join("usr/bin");
+        let asr_dir = root.join("usr/share/push2text/models/asr");
+        let vad_dir = root.join("usr/share/push2text/models/vad");
+        let ort_dir = root.join("usr/lib/push2text");
+
+        fs::create_dir_all(&exe_dir).unwrap();
+        fs::create_dir_all(&asr_dir).unwrap();
+        fs::create_dir_all(&vad_dir).unwrap();
+        fs::create_dir_all(&ort_dir).unwrap();
+
+        let model_onnx = asr_dir.join("model.onnx");
+        let vad_onnx = vad_dir.join("silero_vad.onnx");
+        let ort_so = ort_dir.join("libonnxruntime.so");
+        fs::write(&model_onnx, b"dummy-asr").unwrap();
+        fs::write(&vad_onnx, b"dummy-vad").unwrap();
+        fs::write(&ort_so, b"dummy-ort").unwrap();
+
+        // 1. Resolution via APPDIR
+        assert_eq!(
+            discover_model_dir_with(None, Some(&root), None, None),
+            asr_dir.to_string_lossy()
+        );
+        assert_eq!(
+            discover_vad_path_with(None, Some(&root), None, None),
+            vad_onnx.to_string_lossy()
+        );
+        assert_eq!(
+            discover_ort_path_with(None, Some(&root), None, None),
+            ort_so.to_string_lossy()
+        );
+
+        // 2. Resolution relative to exe_dir (usr/bin -> ../share & ../lib)
+        let resolved_asr = discover_model_dir_with(None, None, Some(&exe_dir), None);
+        assert_eq!(fs::canonicalize(resolved_asr).unwrap(), fs::canonicalize(&asr_dir).unwrap());
+
+        let resolved_vad = discover_vad_path_with(None, None, Some(&exe_dir), None);
+        assert_eq!(fs::canonicalize(resolved_vad).unwrap(), fs::canonicalize(&vad_onnx).unwrap());
+
+        let resolved_ort = discover_ort_path_with(None, None, Some(&exe_dir), None);
+        assert_eq!(fs::canonicalize(resolved_ort).unwrap(), fs::canonicalize(&ort_so).unwrap());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

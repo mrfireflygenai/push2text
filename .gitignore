@@ -13,6 +13,7 @@ apps/desktop/node_modules/
 *.pth
 *.tar
 *.deb
+*.AppImage
 
 # Audio test artifacts and local secrets
 *.wav
