@@ -81,11 +81,20 @@ pub struct TrayStrings {
     pub tooltip: &'static str,
 }
 
+pub fn tray_pause_label(lang: UiLang, paused: bool) -> &'static str {
+    match (lang, paused) {
+        (UiLang::Ru, false) => "Пауза диктовки",
+        (UiLang::Ru, true) => "Возобновить диктовку (на паузе)",
+        (UiLang::En, false) => "Pause Dictation",
+        (UiLang::En, true) => "Resume Dictation (Paused)",
+    }
+}
+
 pub fn tray_strings(lang: UiLang) -> TrayStrings {
     match lang {
         UiLang::Ru => TrayStrings {
             show: "Открыть Push2Text",
-            pause: "Пауза / Возобновить",
+            pause: tray_pause_label(UiLang::Ru, false),
             help: "Помощь и диагностика",
             about: "О проекте",
             quit: "Выход",
@@ -93,7 +102,7 @@ pub fn tray_strings(lang: UiLang) -> TrayStrings {
         },
         UiLang::En => TrayStrings {
             show: "Open Push2Text",
-            pause: "Pause / Resume",
+            pause: tray_pause_label(UiLang::En, false),
             help: "Help & Diagnostics",
             about: "About",
             quit: "Quit",

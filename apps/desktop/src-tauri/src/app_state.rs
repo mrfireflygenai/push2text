@@ -453,36 +453,73 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
 
 /// Show, unminimize, and focus the main Push2Text window on the UI main thread.
 pub fn show_main_window(app: &AppHandle) {
-    let hide_from_taskbar = app
-        .state::<AppState>()
-        .settings
-        .lock()
-        .map(|g| g.hide_from_taskbar)
-        .unwrap_or(true);
-    let app_handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(win) = app_handle.get_webview_window("main") {
-            let _ = win.unminimize();
-            let _ = win.show();
-            let _ = win.set_skip_taskbar(hide_from_taskbar);
-            let _ = win.set_focus();
-        }
-    });
+    #[cfg(not(target_os = "linux"))]
+    {
+        let hide_from_taskbar = app
+            .state::<AppState>()
+            .settings
+            .lock()
+            .map(|g| g.hide_from_taskbar)
+            .unwrap_or(true);
+        let app_handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_handle.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.show();
+                #[cfg(target_os = "windows")]
+                let _ = win.set_skip_taskbar(hide_from_taskbar);
+                let _ = win.set_focus();
+            }
+        });
+    }
 
     #[cfg(target_os = "linux")]
     {
-        let app_delayed = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(60));
-            let app_main = app_delayed.clone();
-            let _ = app_delayed.run_on_main_thread(move || {
-                if let Some(win) = app_main.get_webview_window("main") {
-                    if win.is_visible().unwrap_or(false) {
-                        let _ = win.set_skip_taskbar(hide_from_taskbar);
-                        let _ = win.set_focus();
-                    }
+        let app_handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_handle.get_webview_window("main") {
+                if win.is_minimized().unwrap_or(false) {
+                    // Cinnamon/Muffin often ignores bare `deiconify()` and `tao::set_focus()` skips
+                    // while `Iconic` is still set; withdrawing first clears `WM_STATE: Iconic`.
+                    let _ = win.hide();
+                    let app_reopen = app_handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(50));
+                        let app_show = app_reopen.clone();
+                        let _ = app_reopen.run_on_main_thread(move || {
+                            if let Some(w) = app_show.get_webview_window("main") {
+                                let _ = w.unminimize();
+                                let _ = w.show();
+                            }
+                        });
+                        std::thread::sleep(Duration::from_millis(60));
+                        let app_focus = app_reopen.clone();
+                        let _ = app_reopen.run_on_main_thread(move || {
+                            if let Some(w) = app_focus.get_webview_window("main") {
+                                if w.is_visible().unwrap_or(false) {
+                                    let _ = w.set_focus();
+                                }
+                            }
+                        });
+                    });
+                } else {
+                    let _ = win.unminimize();
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                    let app_delayed = app_handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(60));
+                        let app_main = app_delayed.clone();
+                        let _ = app_delayed.run_on_main_thread(move || {
+                            if let Some(w) = app_main.get_webview_window("main") {
+                                if w.is_visible().unwrap_or(false) {
+                                    let _ = w.set_focus();
+                                }
+                            }
+                        });
+                    });
                 }
-            });
+            }
         });
     }
 }

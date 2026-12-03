@@ -47,8 +47,9 @@ export const TRANSLATIONS = {
       copyOnly: "Только копировать (без Ctrl+V)",
       playSounds: "Звуковые сигналы старт / стоп",
       autostart: "Запускать вместе с системой (сразу в трей)",
-      hideFromTaskbar: "Скрывать значок с панели задач (только в трее)",
-      hideFromTaskbarHint: "(снимите галочку, если окно нужно в Alt+Tab и внизу)",
+      hideFromTaskbar: "Сворачивать в трей (скрывать с панели задач)",
+      hideFromTaskbarHint:
+        "(при сворачивании и автозапуске приложение работает в трее; на Windows также скрывает значок внизу)",
       appendTrailingSpace: "Добавлять пробел в конце фразы",
       appendTrailingSpaceHint: "(в терминалах и при «Только копировать» не добавляется)",
       allowMultiline: "Разрешить переносы строк (\\n) при вставке",
@@ -106,6 +107,33 @@ export const TRANSLATIONS = {
       longTextTipTitle: "Совет по длинным текстам:",
       longTextTipBody:
         "для максимальной точности пунктуации и минимальной задержки рекомендуем диктовать фрагментами не длиннее 1–2 минут (оптимально по 1–3 предложения за раз). GigaAM-v4 понимает русский и английский в одной модели.",
+      guideTitle: "Краткое руководство по функциям",
+      guideItems: [
+        {
+          title: "Системный трей и «Пауза диктовки»",
+          body: "Закрытие окна (×) не завершает программу, а прячет её в системный трей. Пункт «Пауза диктовки» в трее временно отключает горячую клавишу (удобно для игр, звонков или редакторов) без выгрузки модели; полное завершение — пункт «Выход».",
+        },
+        {
+          title: "Режимы Push-to-Talk и Toggle",
+          body: "В Push-to-Talk запись идёт, пока вы удерживаете клавишу. В Toggle первое нажатие запускает запись, второе останавливает и вставляет текст. Длинную речь Silero VAD сам делит по паузам.",
+        },
+        {
+          title: "Русский и английский в одной модели",
+          body: "Модель GigaAM-v4 распознаёт и русский, и английский (включая смешанные фразы) без переключения моделей. Отдельно в Настройках выбирается только язык интерфейса (Авто / Русский / English).",
+        },
+        {
+          title: "Буфер обмена (текст и картинки)",
+          body: "Если до диктовки в буфере был текст или изображение (до 32 МБ), Push2Text вернёт их обратно после вставки. На Windows временная вставка не засоряет историю Win+V.",
+        },
+        {
+          title: "Автозамены и точка в конце",
+          body: "Если правило совпало со всей фразой целиком («Гигаам.» → «GigaAM»), конечная точка удаляется автоматически. Для замены в конце длинной фразы включите «Убирать точку в конце» в правиле.",
+        },
+        {
+          title: "Приватность и история",
+          body: "В программе 0 сетевых модулей и 0 запросов в интернет. Локальная история диктовок (файл с правами 0600) отключена по умолчанию и пишется только при включении во вкладке «История».",
+        },
+      ],
       osGuideTitle: "Настройка вашей ОС",
       linuxX11:
         "На X11 глобальные хоткеи и авто-вставка (Ctrl+V, в терминалах автоматически Ctrl+Shift+V) работают без дополнительных разрешений.",
@@ -196,8 +224,9 @@ export const TRANSLATIONS = {
       copyOnly: "Copy only (skip Ctrl+V / Cmd+V)",
       playSounds: "Start / stop audio chimes",
       autostart: "Launch on system startup (silently in tray)",
-      hideFromTaskbar: "Hide taskbar icon (system tray only)",
-      hideFromTaskbarHint: "(uncheck if you want the window visible in Alt+Tab and taskbar)",
+      hideFromTaskbar: "Minimize to tray (hide from taskbar)",
+      hideFromTaskbarHint:
+        "(hides into the system tray on minimize/autostart; on Windows also hides the taskbar button)",
       appendTrailingSpace: "Append trailing space after dictation",
       appendTrailingSpaceHint: "(disabled in terminals and Copy-only mode)",
       allowMultiline: "Allow line breaks (\\n) when pasting",
@@ -255,6 +284,33 @@ export const TRANSLATIONS = {
       longTextTipTitle: "Tip for long dictations:",
       longTextTipBody:
         "for best punctuation accuracy and lowest latency, dictate in segments up to 1–2 minutes (ideally 1–3 sentences at a time). GigaAM-v4 natively supports both English and Russian in a single model.",
+      guideTitle: "Feature Guide",
+      guideItems: [
+        {
+          title: "System Tray & “Pause Dictation”",
+          body: "Closing the window (×) hides Push2Text into the system tray instead of exiting. “Pause Dictation” in the tray menu temporarily disables the dictation hotkey (handy during games, calls, or key-heavy apps) without unloading the model. Use “Quit” to exit completely.",
+        },
+        {
+          title: "Push-to-Talk & Toggle Modes",
+          body: "In Push-to-Talk, audio is recorded while you hold the shortcut. In Toggle, the first press starts recording and the second press stops and pastes. Long dictations are automatically split on natural pauses via Silero VAD.",
+        },
+        {
+          title: "English & Russian in One Model",
+          body: "GigaAM-v4 handles English, Russian, and mixed phrases natively in a single model—no model switching needed. Only the UI language (Auto / Russian / English) is selected in Settings.",
+        },
+        {
+          title: "Clipboard Safety (Text & Images)",
+          body: "Text and images (up to 32 MB) in your clipboard are saved before pasting and restored automatically afterward. On Windows, temporary pastes are excluded from Win+V clipboard history.",
+        },
+        {
+          title: "Auto-Replace & Trailing Periods",
+          body: "When a rule matches the entire utterance, the trailing period is stripped automatically. Enable “Strip trailing period” on a rule to also drop the final period when it matches at the end of a longer sentence.",
+        },
+        {
+          title: "Privacy & History",
+          body: "Push2Text has zero network modules and makes zero outbound connections. Local dictation history (0600 file) is disabled by default and only recorded if you enable it on the History tab.",
+        },
+      ],
       osGuideTitle: "OS Setup Guide",
       linuxX11:
         "On X11, global hotkeys and auto-paste (Ctrl+V, or Ctrl+Shift+V automatically in terminals) work out of the box.",

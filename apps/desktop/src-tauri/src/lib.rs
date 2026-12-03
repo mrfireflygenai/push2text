@@ -18,7 +18,7 @@ use app_state::{
     configure_overlay_window, show_main_window, start_dictation_orchestrator, AppState,
     OrchestratorEvent,
 };
-use i18n::{resolve_lang, tray_strings, UiLang};
+use i18n::{resolve_lang, tray_pause_label, tray_strings, UiLang};
 use platform::{Autostart as _, HotkeyBackend as _, OsAutostart};
 
 pub struct TrayHandlesInner {
@@ -33,13 +33,14 @@ pub struct TrayHandles(pub Mutex<Option<TrayHandlesInner>>);
 
 /// Update tray menu labels and tooltip on the main UI thread when UI language changes.
 pub fn apply_tray_language(app: &AppHandle, lang: UiLang) {
+    let paused = app.state::<AppState>().is_paused.load(Ordering::Relaxed);
     let app_handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let s = tray_strings(lang);
         if let Ok(guard) = app_handle.state::<TrayHandles>().0.lock() {
             if let Some(handles) = guard.as_ref() {
                 let _ = handles.show_item.set_text(s.show);
-                let _ = handles.pause_item.set_text(s.pause);
+                let _ = handles.pause_item.set_text(tray_pause_label(lang, paused));
                 let _ = handles.help_item.set_text(s.help);
                 let _ = handles.about_item.set_text(s.about);
                 let _ = handles.quit_item.set_text(s.quit);
@@ -51,14 +52,21 @@ pub fn apply_tray_language(app: &AppHandle, lang: UiLang) {
     });
 }
 
-/// Toggle taskbar visibility for the main window on the UI main thread.
+/// Toggle taskbar visibility for the main window on Windows (Linux keeps native `_` minimize button).
 pub fn apply_taskbar_visibility(app: &AppHandle, hide_from_taskbar: bool) {
-    let app_handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(win) = app_handle.get_webview_window("main") {
-            let _ = win.set_skip_taskbar(hide_from_taskbar);
-        }
-    });
+    #[cfg(target_os = "windows")]
+    {
+        let app_handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(win) = app_handle.get_webview_window("main") {
+                let _ = win.set_skip_taskbar(hide_from_taskbar);
+            }
+        });
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (app, hide_from_taskbar);
+    }
 }
 
 /// Handle lightweight CLI flags (`--toggle`, `--version`, `--help`) without starting GTK/WebView.
@@ -205,6 +213,21 @@ pub fn run() {
                         if next_paused {
                             st.cancel_active_recording(app);
                         }
+                        let lang = st
+                            .settings
+                            .lock()
+                            .map(|g| resolve_lang(&g.language))
+                            .unwrap_or(UiLang::En);
+                        let app_handle = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            if let Ok(guard) = app_handle.state::<TrayHandles>().0.lock() {
+                                if let Some(handles) = guard.as_ref() {
+                                    let _ = handles
+                                        .pause_item
+                                        .set_text(tray_pause_label(lang, next_paused));
+                                }
+                            }
+                        });
                     }
                     "quit" => {
                         let st = app.state::<AppState>();
@@ -246,19 +269,45 @@ pub fn run() {
                 }
             }
             if window.label() == "main" {
-                if let WindowEvent::Resized(_) = event {
-                    if window.is_minimized().unwrap_or(false) {
-                        let hide_from_taskbar = window
-                            .app_handle()
-                            .state::<AppState>()
-                            .settings
-                            .lock()
-                            .map(|g| g.hide_from_taskbar)
-                            .unwrap_or(true);
-                        if hide_from_taskbar {
-                            let _ = window.hide();
+                match event {
+                    WindowEvent::Resized(_) => {
+                        if window.is_minimized().unwrap_or(false) {
+                            let hide_from_taskbar = window
+                                .app_handle()
+                                .state::<AppState>()
+                                .settings
+                                .lock()
+                                .map(|g| g.hide_from_taskbar)
+                                .unwrap_or(true);
+                            if hide_from_taskbar {
+                                let _ = window.hide();
+                            }
                         }
                     }
+                    #[cfg(target_os = "linux")]
+                    WindowEvent::Focused(false) => {
+                        let app_handle = window.app_handle().clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                            let app_main = app_handle.clone();
+                            let _ = app_handle.run_on_main_thread(move || {
+                                let hide_from_taskbar = app_main
+                                    .state::<AppState>()
+                                    .settings
+                                    .lock()
+                                    .map(|g| g.hide_from_taskbar)
+                                    .unwrap_or(true);
+                                if hide_from_taskbar {
+                                    if let Some(win) = app_main.get_webview_window("main") {
+                                        if win.is_minimized().unwrap_or(false) {
+                                            let _ = win.hide();
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                    }
+                    _ => {}
                 }
             }
         })

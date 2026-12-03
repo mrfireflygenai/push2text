@@ -151,7 +151,23 @@ export function HelpTab({ lang, settings, onCopyText }: HelpTabProps) {
         </p>
       </div>
 
-      {/* 2. Context-aware OS Guide */}
+      {/* 2. Offline Feature Guide */}
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
+        <h2 className="text-sm font-semibold text-slate-100">{t.guideTitle}</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {t.guideItems.map((item) => (
+            <div
+              key={item.title}
+              className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 space-y-1"
+            >
+              <p className="text-xs font-semibold text-sky-300">{item.title}</p>
+              <p className="text-xs text-slate-300 leading-relaxed">{item.body}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. Context-aware OS Guide */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
         <h2 className="text-sm font-semibold text-slate-100">
           {t.osGuideTitle} (
