@@ -7,40 +7,48 @@ import type {
   HistoryEntry,
   ReplacementRuleDto,
 } from "./types";
+import { normalizeUiLang, TRANSLATIONS, type UiLang } from "./i18n";
 import { SettingsTab } from "./components/SettingsTab";
 import { HistoryTab } from "./components/HistoryTab";
 import { ReplacementsTab } from "./components/ReplacementsTab";
 import { HelpTab } from "./components/HelpTab";
+import { AboutTab } from "./components/AboutTab";
 
-type TabId = "settings" | "history" | "replacements" | "help";
+type TabId = "settings" | "history" | "replacements" | "help" | "about";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "settings", label: "Настройки" },
-  { id: "history", label: "История" },
-  { id: "replacements", label: "Автозамены" },
-  { id: "help", label: "Помощь и диагностика" },
-];
+const TAB_IDS: TabId[] = ["settings", "history", "replacements", "help", "about"];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("settings");
+  const [resolvedLang, setResolvedLang] = useState<UiLang>("en");
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [devices, setDevices] = useState<AudioDeviceDto[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [saving, setSaving] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
 
+  const lang: UiLang =
+    settings?.language === "ru"
+      ? "ru"
+      : settings?.language === "en"
+      ? "en"
+      : resolvedLang;
+  const t = TRANSLATIONS[lang].app;
+
   const loadAll = async () => {
     try {
-      const [st, devs, hist] = await Promise.all([
+      const [st, devs, hist, sysLang] = await Promise.all([
         invoke<AppSettings>("get_settings"),
         invoke<AudioDeviceDto[]>("list_audio_devices"),
         invoke<HistoryEntry[]>("get_history"),
+        invoke<string>("get_resolved_language"),
       ]);
       setSettings(st);
       setDevices(devs);
       setHistory(hist);
+      setResolvedLang(normalizeUiLang(sysLang));
     } catch (e) {
       setErrorMsg(String(e));
     }
@@ -60,26 +68,31 @@ export default function App() {
         ev.payload === "settings" ||
         ev.payload === "history" ||
         ev.payload === "replacements" ||
-        ev.payload === "help"
+        ev.payload === "help" ||
+        ev.payload === "about"
       ) {
         setActiveTab(ev.payload);
       }
+    });
+    const unlistenLang = listen<string>("language-changed", (ev) => {
+      setResolvedLang(normalizeUiLang(ev.payload));
     });
     return () => {
       void unlistenDictation.then((f) => f());
       void unlistenError.then((f) => f());
       void unlistenTab.then((f) => f());
+      void unlistenLang.then((f) => f());
     };
   }, []);
 
   const persistSettings = async (next: AppSettings) => {
     setSaving(true);
     setErrorMsg(null);
-    setStatusMsg(null);
+    setSavedNotice(false);
     try {
       const saved = await invoke<AppSettings>("save_settings_cmd", { newSettings: next });
       setSettings(saved);
-      setStatusMsg("Настройки сохранены и применены");
+      setSavedNotice(true);
     } catch (e) {
       setErrorMsg(String(e));
     } finally {
@@ -124,30 +137,28 @@ export default function App() {
       <header className="border-b border-slate-800 px-6 py-4 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Push2Text</h1>
-          <p className="text-xs text-slate-400">
-            100% офлайн-диктовка · GigaAM-v4 (CPU) · Ноль сетевых запросов
-          </p>
+          <p className="text-xs text-slate-400">{t.subtitle}</p>
         </div>
         <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-300">
-          Сетевая изоляция активна
+          {t.networkIsolated}
         </span>
       </header>
 
-      <nav className="border-b border-slate-800 px-6 flex gap-2">
-        {TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
+      <nav className="border-b border-slate-800 px-6 flex gap-2 overflow-x-auto">
+        {TAB_IDS.map((tabId) => {
+          const isActive = activeTab === tabId;
           return (
             <button
-              key={tab.id}
+              key={tabId}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3 py-2.5 text-sm font-medium border-b-2 transition-colors ${
+              onClick={() => setActiveTab(tabId)}
+              className={`px-3 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
                 isActive
                   ? "border-sky-400 text-sky-300"
                   : "border-transparent text-slate-400 hover:text-slate-200"
               }`}
             >
-              {tab.label}
+              {t.tabs[tabId]}
             </button>
           );
         })}
@@ -162,28 +173,33 @@ export default function App() {
               onClick={() => setLiveError(null)}
               className="text-rose-300 hover:text-white shrink-0"
             >
-              Закрыть
+              {t.close}
             </button>
           </div>
         )}
         {!settings ? (
-          <div className="text-sm text-slate-400">Загрузка параметров…</div>
+          <div className="text-sm text-slate-400">{t.loadingSettings}</div>
         ) : (
           <>
             {activeTab === "settings" && (
               <SettingsTab
+                lang={lang}
                 settings={settings}
                 devices={devices}
                 saving={saving}
-                statusMsg={statusMsg}
+                statusMsg={savedNotice ? t.settingsSaved : null}
                 errorMsg={errorMsg}
-                onChange={setSettings}
+                onChange={(next) => {
+                  setSavedNotice(false);
+                  setSettings(next);
+                }}
                 onSave={() => void persistSettings(settings)}
                 onRefreshDevices={() => void refreshDevices()}
               />
             )}
             {activeTab === "history" && (
               <HistoryTab
+                lang={lang}
                 entries={history}
                 saveHistory={settings.save_history}
                 onToggleSaveHistory={handleToggleSaveHistory}
@@ -193,13 +209,15 @@ export default function App() {
             )}
             {activeTab === "replacements" && (
               <ReplacementsTab
+                lang={lang}
                 rules={settings.replacements}
                 onSaveRules={handleSaveRules}
               />
             )}
             {activeTab === "help" && (
-              <HelpTab settings={settings} onCopyText={handleCopy} />
+              <HelpTab lang={lang} settings={settings} onCopyText={handleCopy} />
             )}
+            {activeTab === "about" && <AboutTab lang={lang} />}
           </>
         )}
       </main>

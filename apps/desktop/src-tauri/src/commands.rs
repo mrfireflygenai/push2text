@@ -9,10 +9,16 @@ use platform::{
     OsAutostart,
 };
 use serde::Serialize;
-use tauri::State;
+use tauri::{Emitter, State};
 
 use crate::app_state::{AppState, TranscriptionResultDto};
+use crate::i18n::{
+    err_asr_not_loaded, err_recording_already_active, err_recording_not_active, resolve_lang,
+    UiLang,
+};
+use crate::links::{open_url_in_browser, project_links, resolve_allowed_url, ProjectLinksDto};
 use crate::storage::{save_history, save_settings, AppSettings, HistoryEntry};
+use crate::{apply_taskbar_visibility, apply_tray_language};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AudioDeviceDto {
@@ -81,6 +87,17 @@ pub fn save_settings_cmd(
             .map_err(|e| e.to_string())?;
     }
 
+    if prev.hide_from_taskbar != new_settings.hide_from_taskbar {
+        apply_taskbar_visibility(&app, new_settings.hide_from_taskbar);
+    }
+
+    let prev_lang = resolve_lang(&prev.language);
+    let next_lang = resolve_lang(&new_settings.language);
+    if prev.language != new_settings.language || prev_lang != next_lang {
+        apply_tray_language(&app, next_lang);
+        let _ = app.emit("language-changed", next_lang.as_code());
+    }
+
     if need_reload_engine {
         state.reload_engine(&new_settings)?;
     }
@@ -95,6 +112,26 @@ pub fn save_settings_cmd(
         .map_err(|_| "settings mutex poisoned".to_string())?;
     *guard = new_settings.clone();
     Ok(new_settings)
+}
+
+#[tauri::command]
+pub fn get_resolved_language(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state
+        .settings
+        .lock()
+        .map_err(|_| "settings mutex poisoned".to_string())?;
+    Ok(resolve_lang(&settings.language).as_code().to_string())
+}
+
+#[tauri::command]
+pub fn get_project_links() -> ProjectLinksDto {
+    project_links()
+}
+
+#[tauri::command]
+pub fn open_project_link(link_id: String) -> Result<(), String> {
+    let url = resolve_allowed_url(&link_id)?;
+    open_url_in_browser(url)
 }
 
 #[tauri::command]
@@ -143,22 +180,23 @@ pub fn copy_text(text: String, state: State<'_, AppState>) -> Result<(), String>
 
 #[tauri::command]
 pub fn start_sandbox_recording(state: State<'_, AppState>) -> Result<(), String> {
-    if state.is_recording.load(Ordering::Relaxed) {
-        return Err("Запись уже идёт".to_string());
-    }
-    let device_id = state
+    let settings = state
         .settings
         .lock()
         .map_err(|_| "settings mutex poisoned".to_string())?
-        .device_id
         .clone();
+    let lang = resolve_lang(&settings.language);
+
+    if state.is_recording.load(Ordering::Relaxed) {
+        return Err(err_recording_already_active(lang));
+    }
 
     let mut audio = state
         .audio
         .lock()
         .map_err(|_| "audio mutex poisoned".to_string())?;
     audio
-        .start_capture(Some(device_id.as_str()))
+        .start_capture(Some(settings.device_id.as_str()))
         .map_err(|e| e.to_string())?;
     state.is_recording.store(true, Ordering::Relaxed);
     Ok(())
@@ -166,15 +204,16 @@ pub fn start_sandbox_recording(state: State<'_, AppState>) -> Result<(), String>
 
 #[tauri::command]
 pub fn stop_sandbox_recording(state: State<'_, AppState>) -> Result<TranscriptionResultDto, String> {
-    if !state.is_recording.swap(false, Ordering::Relaxed) {
-        return Err("Запись не активна".to_string());
-    }
-
     let settings = state
         .settings
         .lock()
         .map_err(|_| "settings mutex poisoned".to_string())?
         .clone();
+    let lang = resolve_lang(&settings.language);
+
+    if !state.is_recording.swap(false, Ordering::Relaxed) {
+        return Err(err_recording_not_active(lang));
+    }
 
     let samples = {
         let mut audio = state
@@ -204,7 +243,7 @@ pub fn stop_sandbox_recording(state: State<'_, AppState>) -> Result<Transcriptio
         .map_err(|_| "engine mutex poisoned".to_string())?;
     let engine = engine_guard
         .as_mut()
-        .ok_or_else(|| "Модель ASR не загружена — проверьте путь в Настройках".to_string())?;
+        .ok_or_else(|| err_asr_not_loaded(lang))?;
 
     let res = engine
         .transcribe(&samples, &rules, settings.allow_multiline)
@@ -220,6 +259,8 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         .lock()
         .map_err(|_| "settings mutex poisoned".to_string())?
         .clone();
+    let lang = resolve_lang(&settings.language);
+    let is_ru = lang == UiLang::Ru;
 
     let ds = match detect_display_server() {
         DisplayServer::X11 => "X11",
@@ -232,43 +273,68 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     let mut checks = Vec::new();
 
     // 1. Microphone check
+    let mic_label = if is_ru { "Микрофон" } else { "Microphone" };
     let mic_check = match state.audio.lock() {
         Ok(audio) => match audio.list_devices() {
             Ok(devs) if !devs.is_empty() => DiagnosticCheck {
                 id: "mic".to_string(),
-                label: "Микрофон".to_string(),
+                label: mic_label.to_string(),
                 status: "ok".to_string(),
-                detail: format!("Доступно устройств ввода: {}", devs.len()),
+                detail: if is_ru {
+                    format!("Доступно устройств ввода: {}", devs.len())
+                } else {
+                    format!("Available input devices: {}", devs.len())
+                },
             },
             Ok(_) => DiagnosticCheck {
                 id: "mic".to_string(),
-                label: "Микрофон".to_string(),
+                label: mic_label.to_string(),
                 status: "error".to_string(),
-                detail: "Устройства ввода не обнаружены".to_string(),
+                detail: if is_ru {
+                    "Устройства ввода не обнаружены"
+                } else {
+                    "No input devices detected"
+                }
+                .to_string(),
             },
             Err(e) => DiagnosticCheck {
                 id: "mic".to_string(),
-                label: "Микрофон".to_string(),
+                label: mic_label.to_string(),
                 status: "error".to_string(),
                 detail: e.to_string(),
             },
         },
         Err(_) => DiagnosticCheck {
             id: "mic".to_string(),
-            label: "Микрофон".to_string(),
+            label: mic_label.to_string(),
             status: "error".to_string(),
-            detail: "Аудиоподсистема занята".to_string(),
+            detail: if is_ru {
+                "Аудиоподсистема занята"
+            } else {
+                "Audio subsystem busy"
+            }
+            .to_string(),
         },
     };
     checks.push(mic_check);
 
     // 2. GigaAM-v4 ONNX + external_data guard + SHA-256
+    let asr_label = if is_ru {
+        "Модель GigaAM-v4 (ONNX)"
+    } else {
+        "GigaAM-v4 Model (ONNX)"
+    };
     let asr_check = if settings.model_dir.trim().is_empty() {
         DiagnosticCheck {
             id: "asr".to_string(),
-            label: "Модель GigaAM-v4 (ONNX)".to_string(),
+            label: asr_label.to_string(),
             status: "error".to_string(),
-            detail: "Папка модели не задана".to_string(),
+            detail: if is_ru {
+                "Папка модели не задана"
+            } else {
+                "Model folder is not configured"
+            }
+            .to_string(),
         }
     } else {
         let model_dir = Path::new(settings.model_dir.trim());
@@ -281,19 +347,28 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
                 let loaded = state.engine.lock().map(|g| g.is_some()).unwrap_or(false);
                 DiagnosticCheck {
                     id: "asr".to_string(),
-                    label: "Модель GigaAM-v4 (ONNX)".to_string(),
+                    label: asr_label.to_string(),
                     status: if loaded { "ok" } else { "warn" }.to_string(),
-                    detail: format!(
-                        "ONNX guard OK (ext={}), SHA-256 {}…, сессия {}",
-                        locs.len(),
-                        sha_prefix,
-                        if loaded { "загружена" } else { "не активна" }
-                    ),
+                    detail: if is_ru {
+                        format!(
+                            "ONNX guard OK (ext={}), SHA-256 {}…, сессия {}",
+                            locs.len(),
+                            sha_prefix,
+                            if loaded { "загружена" } else { "не активна" }
+                        )
+                    } else {
+                        format!(
+                            "ONNX guard OK (ext={}), SHA-256 {}…, session {}",
+                            locs.len(),
+                            sha_prefix,
+                            if loaded { "loaded" } else { "inactive" }
+                        )
+                    },
                 }
             }
             Err(e) => DiagnosticCheck {
                 id: "asr".to_string(),
-                label: "Модель GigaAM-v4 (ONNX)".to_string(),
+                label: asr_label.to_string(),
                 status: "error".to_string(),
                 detail: e.to_string(),
             },
@@ -302,12 +377,18 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     checks.push(asr_check);
 
     // 3. Silero VAD ONNX
+    let vad_label = "Silero VAD (ONNX)";
     let vad_check = if settings.vad_model_path.trim().is_empty() {
         DiagnosticCheck {
             id: "vad".to_string(),
-            label: "Silero VAD (ONNX)".to_string(),
+            label: vad_label.to_string(),
             status: "warn".to_string(),
-            detail: "Не подключён (используется RMS-нарезка)".to_string(),
+            detail: if is_ru {
+                "Не подключён (используется RMS-нарезка)"
+            } else {
+                "Not configured (using RMS chunking fallback)"
+            }
+            .to_string(),
         }
     } else {
         let vad_path = Path::new(settings.vad_model_path.trim());
@@ -319,14 +400,18 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
                     .unwrap_or_else(|_| "unknown".to_string());
                 DiagnosticCheck {
                     id: "vad".to_string(),
-                    label: "Silero VAD (ONNX)".to_string(),
+                    label: vad_label.to_string(),
                     status: "ok".to_string(),
-                    detail: format!("Готов, SHA-256 {sha_prefix}…"),
+                    detail: if is_ru {
+                        format!("Готов, SHA-256 {sha_prefix}…")
+                    } else {
+                        format!("Ready, SHA-256 {sha_prefix}…")
+                    },
                 }
             }
             Err(e) => DiagnosticCheck {
                 id: "vad".to_string(),
-                label: "Silero VAD (ONNX)".to_string(),
+                label: vad_label.to_string(),
                 status: "error".to_string(),
                 detail: e.to_string(),
             },
@@ -335,50 +420,80 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     checks.push(vad_check);
 
     // 4. Hotkey backend
+    let hotkey_label = if is_ru {
+        "Глобальный хоткей"
+    } else {
+        "Global Hotkey"
+    };
     let ipc_active = state.ipc_guard.lock().map(|g| g.is_some()).unwrap_or(false);
     let hotkey_check = match state.hotkey.lock() {
         Ok(hk) => match hk.active_shortcut() {
             Some(sc) => DiagnosticCheck {
                 id: "hotkey".to_string(),
-                label: "Глобальный хоткей".to_string(),
+                label: hotkey_label.to_string(),
                 status: "ok".to_string(),
                 detail: if ds == "Wayland" && ipc_active {
-                    format!(
-                        "XWayland ({sc}, {}) + локальный IPC (push2text-desktop --toggle)",
-                        settings.mode
-                    )
-                } else {
+                    if is_ru {
+                        format!(
+                            "XWayland ({sc}, {}) + локальный IPC (push2text-desktop --toggle)",
+                            settings.mode
+                        )
+                    } else {
+                        format!(
+                            "XWayland ({sc}, {}) + local IPC (push2text-desktop --toggle)",
+                            settings.mode
+                        )
+                    }
+                } else if is_ru {
                     format!("Активен ({sc}, режим {})", settings.mode)
+                } else {
+                    format!("Active ({sc}, mode {})", settings.mode)
                 },
             },
             None => {
                 if ds == "Wayland" {
                     DiagnosticCheck {
                         id: "hotkey".to_string(),
-                        label: "Глобальный хоткей".to_string(),
+                        label: hotkey_label.to_string(),
                         status: if ipc_active { "ok" } else { "warn" }.to_string(),
                         detail: if ipc_active {
-                            "Локальный IPC активен: назначьте хоткей ОС на push2text-desktop --toggle"
-                                .to_string()
-                        } else {
+                            if is_ru {
+                                "Локальный IPC активен: назначьте хоткей ОС на push2text-desktop --toggle"
+                            } else {
+                                "Local IPC active: bind an OS shortcut to push2text-desktop --toggle"
+                            }
+                            .to_string()
+                        } else if is_ru {
                             "Локальный Unix-сокет IPC недоступен".to_string()
+                        } else {
+                            "Local Unix socket IPC unavailable".to_string()
                         },
                     }
                 } else {
                     DiagnosticCheck {
                         id: "hotkey".to_string(),
-                        label: "Глобальный хоткей".to_string(),
+                        label: hotkey_label.to_string(),
                         status: "warn".to_string(),
-                        detail: "Хоткей не зарегистрирован".to_string(),
+                        detail: if is_ru {
+                            "Хоткей не зарегистрирован"
+                        } else {
+                            "Hotkey is not registered"
+                        }
+                        .to_string(),
                     }
                 }
             }
         },
         Err(_) => DiagnosticCheck {
             id: "hotkey".to_string(),
-            label: "Глобальный хоткей".to_string(),
+            label: hotkey_label.to_string(),
             status: "error".to_string(),
-            detail: "Бэкенд хоткеев занят".to_string(),
+            detail: if is_ru {
+                "Бэкенд хоткеев занят"
+            } else {
+                "Hotkey backend busy"
+            }
+            .to_string(),
         },
     };
     checks.push(hotkey_check);
@@ -386,7 +501,11 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     if ds == "Wayland" {
         let wl = probe_wayland_paste_tools();
         let has_clip = wl.has_wl_copy && wl.has_wl_paste;
-        let driver = wl.paste_driver.unwrap_or("нет ydotool/wtype");
+        let driver = wl.paste_driver.unwrap_or(if is_ru {
+            "нет ydotool/wtype"
+        } else {
+            "missing ydotool/wtype"
+        });
         let status = if has_clip && wl.paste_driver.is_some() {
             "ok"
         } else {
@@ -394,12 +513,24 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         };
         checks.push(DiagnosticCheck {
             id: "wayland_paste".to_string(),
-            label: "Автовставка Wayland".to_string(),
+            label: if is_ru {
+                "Автовставка Wayland"
+            } else {
+                "Wayland Auto-Paste"
+            }
+            .to_string(),
             status: status.to_string(),
-            detail: format!(
-                "wl-copy/wl-paste: {}, ввод: {driver}",
-                if has_clip { "OK" } else { "не найдены (wl-clipboard)" }
-            ),
+            detail: if is_ru {
+                format!(
+                    "wl-copy/wl-paste: {}, ввод: {driver}",
+                    if has_clip { "OK" } else { "не найдены (wl-clipboard)" }
+                )
+            } else {
+                format!(
+                    "wl-copy/wl-paste: {}, input: {driver}",
+                    if has_clip { "OK" } else { "missing (wl-clipboard)" }
+                )
+            },
         });
     }
 
@@ -408,12 +539,26 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         let trusted = platform::is_accessibility_trusted();
         checks.push(DiagnosticCheck {
             id: "accessibility".to_string(),
-            label: "Универсальный доступ (macOS)".to_string(),
+            label: if is_ru {
+                "Универсальный доступ (macOS)"
+            } else {
+                "Accessibility Permission (macOS)"
+            }
+            .to_string(),
             status: if trusted { "ok" } else { "warn" }.to_string(),
             detail: if trusted {
-                "Разрешение Accessibility выдано".to_string()
+                if is_ru {
+                    "Разрешение Accessibility выдано"
+                } else {
+                    "Accessibility permission granted"
+                }
+                .to_string()
+            } else if is_ru {
+                "Включите Push2Text в Системных настройках -> Конфиденциальность -> Универсальный доступ"
+                    .to_string()
             } else {
-                "Включите Push2Text в Системных настройках -> Конфиденциальность -> Универсальный доступ".to_string()
+                "Enable Push2Text in System Settings -> Privacy & Security -> Accessibility"
+                    .to_string()
             },
         });
     }
@@ -421,9 +566,19 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     // 5. Network isolation
     checks.push(DiagnosticCheck {
         id: "privacy".to_string(),
-        label: "Сетевая изоляция".to_string(),
+        label: if is_ru {
+            "Сетевая изоляция"
+        } else {
+            "Network Isolation"
+        }
+        .to_string(),
         status: "ok".to_string(),
-        detail: "0 сетевых крейтов, WebView CSP connect-src 'none'".to_string(),
+        detail: if is_ru {
+            "0 сетевых крейтов, WebView CSP connect-src 'none'"
+        } else {
+            "0 network crates, WebView CSP connect-src 'none'"
+        }
+        .to_string(),
     });
 
     let last_err = state

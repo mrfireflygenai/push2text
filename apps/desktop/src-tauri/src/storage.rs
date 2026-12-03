@@ -15,6 +15,8 @@ pub struct ReplacementRuleDto {
     pub pattern: String,
     pub replacement: String,
     pub case_sensitive: bool,
+    #[serde(default)]
+    pub strip_trailing_period: bool,
 }
 
 impl From<&ReplacementRuleDto> for ReplacementRule {
@@ -23,6 +25,7 @@ impl From<&ReplacementRuleDto> for ReplacementRule {
             pattern: dto.pattern.clone(),
             replacement: dto.replacement.clone(),
             case_sensitive: dto.case_sensitive,
+            strip_trailing_period: dto.strip_trailing_period,
         }
     }
 }
@@ -30,6 +33,7 @@ impl From<&ReplacementRuleDto> for ReplacementRule {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
+    pub language: String, // "auto" | "ru" | "en"
     pub shortcut: String,
     pub mode: String, // "push_to_talk" | "toggle"
     pub device_id: String,
@@ -41,6 +45,7 @@ pub struct AppSettings {
     pub append_trailing_space: bool,
     pub play_sounds: bool,
     pub autostart: bool,
+    pub hide_from_taskbar: bool,
     pub save_history: bool,
     pub model_dir: String,
     pub vad_model_path: String,
@@ -51,6 +56,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
+            language: "auto".to_string(),
             shortcut: "RightAlt".to_string(),
             mode: "push_to_talk".to_string(),
             device_id: "default".to_string(),
@@ -62,7 +68,8 @@ impl Default for AppSettings {
             append_trailing_space: true,
             play_sounds: true,
             autostart: false,
-            save_history: true,
+            hide_from_taskbar: true,
+            save_history: false,
             model_dir: discover_default_model_dir(),
             vad_model_path: discover_default_vad_path(),
             ort_dylib_path: discover_default_ort_path(),
@@ -524,5 +531,27 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn settings_defaults_and_legacy_deserialization_are_safe() {
+        let def = AppSettings::default();
+        assert!(!def.save_history);
+        assert_eq!(def.language, "auto");
+        assert!(def.hide_from_taskbar);
+
+        let legacy_json = r#"{
+            "shortcut": "F9",
+            "replacements": [
+                { "pattern": "гигаам", "replacement": "GigaAM", "case_sensitive": false }
+            ]
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(parsed.shortcut, "F9");
+        assert_eq!(parsed.language, "auto");
+        assert!(parsed.hide_from_taskbar);
+        assert!(!parsed.save_history);
+        assert_eq!(parsed.replacements.len(), 1);
+        assert!(!parsed.replacements[0].strip_trailing_period);
     }
 }

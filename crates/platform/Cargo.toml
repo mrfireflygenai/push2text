@@ -8,7 +8,7 @@ repository.workspace = true
 description = "Cross-platform OS adapter implementations (audio, hotkeys, paste, autostart) for Push2Text"
 
 [dependencies]
-arboard = { version = "3.7", default-features = false }
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
 cpal = "0.15"
 
 [target.'cfg(target_os = "linux")'.dependencies]

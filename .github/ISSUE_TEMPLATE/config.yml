@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Feature Ideas & Discussions / Идеи и обсуждения
+    url: https://github.com/mrfireflygenai/push2text/discussions
+    about: Suggest new features, ask questions, or vote on community ideas / Предложить функцию, задать вопрос или проголосовать за идеи

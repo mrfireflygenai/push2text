@@ -1,0 +1,41 @@
+name: Bug Report / Отчёт об ошибке
+description: Report a bug or crash / Сообщить об ошибке в Push2Text
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! **Never include private dictated text** — paste only the safe report from *Help & Diagnostics -> Copy Diagnostic Report*.
+        Спасибо за отчёт! **Не прикладывайте личный надиктованный текст** — используйте кнопку *Помощь и диагностика -> Скопировать диагностический отчёт*.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System / Операционная система
+      options:
+        - Windows 11 / 10
+        - Linux (X11)
+        - Linux (Wayland)
+        - macOS
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Push2Text Version / Версия Push2Text
+      placeholder: "e.g. 0.2.0"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Что произошло?
+      description: Steps to reproduce, expected vs actual behavior / Шаги воспроизведения, ожидаемое и фактическое поведение
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic Report (optional, sanitized) / Диагностический отчёт (необязательно)
+      description: Output of "Copy Diagnostic Report" (contains no dictation text or personal paths)
+      render: text

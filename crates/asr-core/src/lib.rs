@@ -43,45 +43,137 @@ pub struct ReplacementRule {
     pub pattern: String,
     pub replacement: String,
     pub case_sensitive: bool,
+    pub strip_trailing_period: bool,
 }
 
 /// Apply ordered replacement rules to transcribed text.
 pub fn apply_replacements(text: &str, rules: &[ReplacementRule]) -> String {
     let mut out = text.to_string();
     for rule in rules {
-        if rule.pattern.is_empty() {
-            continue;
-        }
-        if rule.case_sensitive {
-            out = out.replace(&rule.pattern, &rule.replacement);
-        } else {
-            out = replace_case_insensitive(&out, &rule.pattern, &rule.replacement);
-        }
+        out = apply_single_rule(&out, rule);
     }
     out
 }
 
-fn replace_case_insensitive(haystack: &str, needle: &str, replacement: &str) -> String {
+fn str_matches(a: &str, b: &str, case_sensitive: bool) -> bool {
+    if case_sensitive {
+        a == b
+    } else {
+        a.to_lowercase() == b.to_lowercase()
+    }
+}
+
+fn apply_single_rule(text: &str, rule: &ReplacementRule) -> String {
+    if rule.pattern.is_empty() {
+        return text.to_string();
+    }
+
+    let trimmed = text.trim();
+    if str_matches(trimmed, &rule.pattern, rule.case_sensitive) {
+        return rule.replacement.clone();
+    }
+    if let Some(core) = trimmed.strip_suffix('.') {
+        if !rule.pattern.ends_with('.') && str_matches(core, &rule.pattern, rule.case_sensitive) {
+            return rule.replacement.clone();
+        }
+    }
+
+    let matches = find_all_matches(text, &rule.pattern, rule.case_sensitive);
+    if matches.is_empty() {
+        return text.to_string();
+    }
+
+    let strip_final_dot = rule.strip_trailing_period
+        && matches
+            .last()
+            .is_some_and(|&(_, last_end)| text[last_end..].trim_end() == ".");
+
+    let mut result = String::with_capacity(text.len());
+    let mut last = 0;
+    for (start, end) in matches {
+        result.push_str(&text[last..start]);
+        result.push_str(&rule.replacement);
+        last = end;
+    }
+
+    let tail = &text[last..];
+    if strip_final_dot {
+        result.push_str(tail.strip_prefix('.').unwrap_or(tail));
+    } else {
+        result.push_str(tail);
+    }
+    result
+}
+
+fn find_all_matches(haystack: &str, needle: &str, case_sensitive: bool) -> Vec<(usize, usize)> {
+    if needle.is_empty() {
+        return Vec::new();
+    }
+
+    if case_sensitive {
+        return haystack
+            .match_indices(needle)
+            .map(|(idx, m)| (idx, idx + m.len()))
+            .collect();
+    }
+
     let lower_haystack = haystack.to_lowercase();
     let lower_needle = needle.to_lowercase();
     if lower_needle.is_empty() {
-        return haystack.to_string();
+        return Vec::new();
     }
 
-    // Only use byte-offset fast path when UTF-8 byte lengths match across case folding.
+    // Fast path when UTF-8 byte offsets are identical after case folding.
     if lower_haystack.len() == haystack.len() {
-        let mut result = String::with_capacity(haystack.len());
-        let mut last = 0;
+        let mut out = Vec::new();
         for (idx, _) in lower_haystack.match_indices(&lower_needle) {
-            result.push_str(&haystack[last..idx]);
-            result.push_str(replacement);
-            last = idx + lower_needle.len();
+            let end = idx + lower_needle.len();
+            if haystack.is_char_boundary(idx) && haystack.is_char_boundary(end) {
+                out.push((idx, end));
+            }
         }
-        result.push_str(&haystack[last..]);
-        return result;
+        return out;
     }
 
-    haystack.replace(needle, replacement)
+    // Safe char-by-char fallback when case folding changes UTF-8 byte lengths.
+    let needle_chars: Vec<char> = lower_needle.chars().collect();
+    let mut out = Vec::new();
+    let mut min_next_byte = 0;
+    for (start_byte, _) in haystack.char_indices() {
+        if start_byte < min_next_byte {
+            continue;
+        }
+        let mut hay_iter = haystack[start_byte..].char_indices();
+        let mut matched_end = None;
+        let mut idx = 0;
+        let mut ok = true;
+        while idx < needle_chars.len() {
+            let Some((rel_offset, ch)) = hay_iter.next() else {
+                ok = false;
+                break;
+            };
+            let mut match_failed = false;
+            for lc in ch.to_lowercase() {
+                if idx >= needle_chars.len() || lc != needle_chars[idx] {
+                    match_failed = true;
+                    break;
+                }
+                idx += 1;
+            }
+            if match_failed {
+                ok = false;
+                break;
+            }
+            matched_end = Some(start_byte + rel_offset + ch.len_utf8());
+        }
+        if ok && idx == needle_chars.len() {
+            if let Some(end_byte) = matched_end {
+                out.push((start_byte, end_byte));
+                min_next_byte = end_byte;
+            }
+        }
+    }
+    out
 }
 
 /// Sanitize recognized text before clipboard injection.
@@ -194,10 +286,44 @@ mod tests {
             pattern: "гигаам".to_string(),
             replacement: "GigaAM".to_string(),
             case_sensitive: false,
+            strip_trailing_period: false,
         }];
         assert_eq!(
             apply_replacements("Модель ГигаАм работает", &rules),
             "Модель GigaAM работает"
+        );
+    }
+
+    #[test]
+    fn replacements_strip_trailing_period_for_whole_utterance_automatically() {
+        let rules = vec![ReplacementRule {
+            pattern: "гигаам".to_string(),
+            replacement: "GigaAM".to_string(),
+            case_sensitive: false,
+            strip_trailing_period: false,
+        }];
+        assert_eq!(apply_replacements("Гигаам.", &rules), "GigaAM");
+        assert_eq!(
+            apply_replacements("Я использую гигаам.", &rules),
+            "Я использую GigaAM."
+        );
+    }
+
+    #[test]
+    fn replacements_strip_trailing_period_when_opted_in_only_at_end() {
+        let rules = vec![ReplacementRule {
+            pattern: "иван".to_string(),
+            replacement: "ivan@example.com".to_string(),
+            case_sensitive: false,
+            strip_trailing_period: true,
+        }];
+        assert_eq!(
+            apply_replacements("Моя почта иван.", &rules),
+            "Моя почта ivan@example.com"
+        );
+        assert_eq!(
+            apply_replacements("Моя почта иван и всё.", &rules),
+            "Моя почта ivan@example.com и всё."
         );
     }
 

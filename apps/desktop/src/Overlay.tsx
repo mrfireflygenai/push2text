@@ -1,10 +1,13 @@
 import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { normalizeUiLang, TRANSLATIONS, type UiLang } from "./i18n";
 import type { OverlayStatePayload } from "./types";
 
 const BAR_WEIGHTS = [0.45, 0.7, 0.95, 1.0, 0.85, 0.65, 0.9, 1.0, 0.75, 0.55, 0.8, 0.5];
 
 export default function Overlay() {
+  const [lang, setLang] = useState<UiLang>("en");
   const [payload, setPayload] = useState<OverlayStatePayload>({
     status: "idle",
     rms: 0,
@@ -13,11 +16,18 @@ export default function Overlay() {
   useEffect(() => {
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
-    const unlistenPromise = listen<OverlayStatePayload>("overlay-state", (ev) => {
+    void invoke<string>("get_resolved_language")
+      .then((code) => setLang(normalizeUiLang(code)))
+      .catch(() => {});
+    const unlistenState = listen<OverlayStatePayload>("overlay-state", (ev) => {
       setPayload(ev.payload);
     });
+    const unlistenLang = listen<string>("language-changed", (ev) => {
+      setLang(normalizeUiLang(ev.payload));
+    });
     return () => {
-      void unlistenPromise.then((fn) => fn());
+      void unlistenState.then((fn) => fn());
+      void unlistenLang.then((fn) => fn());
     };
   }, []);
 
@@ -25,6 +35,7 @@ export default function Overlay() {
     return null;
   }
 
+  const t = TRANSLATIONS[lang].overlay;
   const isProcessing = payload.status === "processing";
   const level = Math.min(1, Math.sqrt(Math.max(0, payload.rms)) * 2.4);
 
@@ -37,7 +48,7 @@ export default function Overlay() {
           }`}
         />
         <span className="text-xs font-medium text-slate-100 whitespace-nowrap">
-          {isProcessing ? "Распознавание…" : "Запись"}
+          {isProcessing ? t.processing : t.recording}
         </span>
         <div className="flex items-center gap-0.5 h-5">
           {BAR_WEIGHTS.map((w, idx) => {

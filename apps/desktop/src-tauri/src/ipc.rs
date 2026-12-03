@@ -643,11 +643,17 @@ mod tests {
     fn temp_sock_path(label: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
+            .map(|d| d.as_nanos() % 1_000_000_000)
             .unwrap_or(0);
-        std::env::temp_dir()
-            .join(format!("push2text-ipc-test-{label}-{nanos}"))
-            .join("push2text.sock")
+        let pid = std::process::id();
+        let tmp_root = if Path::new("/tmp").is_dir() {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        tmp_root
+            .join(format!("p2t-{label}-{pid}-{nanos}"))
+            .join("s.sock")
     }
 
     #[test]

@@ -13,6 +13,7 @@ use platform::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition};
 
+use crate::i18n::{err_asr_not_loaded, err_empty_audio, err_model_dir_missing, resolve_lang};
 use crate::ipc::{
     default_socket_path, start_ipc_server, IpcCommand, IpcServerGuard, SingleInstanceGuard,
 };
@@ -149,7 +150,7 @@ impl AppState {
             if let Ok(mut guard) = self.engine.lock() {
                 *guard = None;
             }
-            return Err("Не указана папка с моделью GigaAM-v4 (model.onnx)".to_string());
+            return Err(err_model_dir_missing(resolve_lang(&settings.language)));
         }
 
         let vad_model_path = if settings.vad_model_path.trim().is_empty() {
@@ -387,7 +388,7 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
     };
 
     if samples.is_empty() {
-        let msg = "Аудиозапись пуста — проверьте выбранный микрофон в Настройках".to_string();
+        let msg = err_empty_audio(resolve_lang(&settings.language));
         state.set_last_error(Some(msg.clone()));
         let _ = app.emit("dictation-error", msg);
         return;
@@ -406,7 +407,7 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
             Err(_) => return,
         };
         let Some(engine) = engine_guard.as_mut() else {
-            let msg = "Модель ASR не загружена — проверьте путь в Настройках".to_string();
+            let msg = err_asr_not_loaded(resolve_lang(&settings.language));
             state.set_last_error(Some(msg.clone()));
             let _ = app.emit("dictation-error", msg);
             return;
@@ -452,9 +453,16 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
 
 /// Show, unminimize, and focus the main Push2Text window on the UI main thread.
 pub fn show_main_window(app: &AppHandle) {
+    let hide_from_taskbar = app
+        .state::<AppState>()
+        .settings
+        .lock()
+        .map(|g| g.hide_from_taskbar)
+        .unwrap_or(true);
     let app_handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app_handle.get_webview_window("main") {
+            let _ = win.set_skip_taskbar(hide_from_taskbar);
             let _ = win.unminimize();
             let _ = win.show();
             let _ = win.set_focus();

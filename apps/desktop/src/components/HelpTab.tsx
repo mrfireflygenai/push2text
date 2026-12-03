@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { TRANSLATIONS, type UiLang } from "../i18n";
 import type { AppSettings, DiagnosticsReport, TranscriptionResultDto } from "../types";
 
 interface HelpTabProps {
+  lang: UiLang;
   settings: AppSettings;
   onCopyText: (text: string) => void;
 }
 
-export function HelpTab({ settings, onCopyText }: HelpTabProps) {
+export function HelpTab({ lang, settings, onCopyText }: HelpTabProps) {
+  const t = TRANSLATIONS[lang].help;
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
   const [licenses, setLicenses] = useState<string>("");
   const [showLicenses, setShowLicenses] = useState(false);
@@ -30,7 +33,7 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
 
   useEffect(() => {
     void loadDiagnostics();
-  }, []);
+  }, [lang]);
 
   const toggleSandbox = async () => {
     setSandboxError(null);
@@ -72,7 +75,7 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
   const copyReport = () => {
     if (!diagnostics) return;
     onCopyText(diagnostics.report_text);
-    setCopiedNotice("Безопасный отчёт скопирован (без текста диктовок и личных путей)");
+    setCopiedNotice(t.reportCopied);
     setTimeout(() => setCopiedNotice(null), 3500);
   };
 
@@ -92,19 +95,15 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-100">
-              Быстрый старт и тестовая песочница
-            </h2>
+            <h2 className="text-sm font-semibold text-slate-100">{t.quickStartTitle}</h2>
             <p className="text-xs text-slate-400">
-              Текущий хоткей:{" "}
+              {t.currentHotkey}{" "}
               <code className="rounded bg-slate-950 px-1.5 py-0.5 text-sky-300">
                 {settings.shortcut}
               </code>{" "}
-              · режим:{" "}
+              · {t.modeLabel}{" "}
               <span className="text-slate-200">
-                {settings.mode === "toggle"
-                  ? "Toggle (нажал старт / нажал стоп)"
-                  : "Push-to-Talk (удержание)"}
+                {settings.mode === "toggle" ? t.modeToggleDesc : t.modePttDesc}
               </span>
             </p>
           </div>
@@ -120,10 +119,10 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
             }`}
           >
             {sandboxLoading
-              ? "Распознавание…"
+              ? t.sandboxProcessing
               : sandboxRecording
-              ? "Остановить и распознать"
-              : "Надиктуйте пробную фразу"}
+              ? t.sandboxStop
+              : t.sandboxStart}
           </button>
         </div>
 
@@ -131,80 +130,59 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
           rows={3}
           readOnly
           value={sandboxText}
-          placeholder="Здесь появится текст тестовой диктовки без вставки в сторонние окна…"
+          placeholder={t.sandboxPlaceholder}
           className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100 focus:outline-none"
         />
 
         {sandboxStats && (
           <p className="text-xs text-slate-400">
-            Аудио: {(sandboxStats.audio_duration_ms / 1000).toFixed(2)} с · VAD{" "}
-            {sandboxStats.vad_ms} мс · Фичи {sandboxStats.features_ms} мс · Инференс{" "}
-            {sandboxStats.infer_ms} мс · Итого {sandboxStats.processing_ms} мс (
+            {t.statsAudio} {(sandboxStats.audio_duration_ms / 1000).toFixed(2)} {t.statsSec} ·
+            VAD {sandboxStats.vad_ms} {t.statsMs} · {t.statsFeatures}{" "}
+            {sandboxStats.features_ms} {t.statsMs} · {t.statsInfer} {sandboxStats.infer_ms}{" "}
+            {t.statsMs} · {t.statsTotal} {sandboxStats.processing_ms} {t.statsMs} (
             {sandboxStats.rtf > 0 ? `${(1 / sandboxStats.rtf).toFixed(1)}x` : "—"})
           </p>
         )}
         {sandboxError && <p className="text-xs text-rose-400">{sandboxError}</p>}
 
         <p className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs text-slate-300">
-          <span className="font-medium text-sky-300">Совет по длинным текстам:</span> для
-          максимальной точности пунктуации и минимальной задержки рекомендуем диктовать фрагментами
-          не длиннее 1–2 минут (оптимально по 1–3 предложения за раз).
+          <span className="font-medium text-sky-300">{t.longTextTipTitle}</span>{" "}
+          {t.longTextTipBody}
         </p>
       </div>
 
       {/* 2. Context-aware OS Guide */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-2">
         <h2 className="text-sm font-semibold text-slate-100">
-          Настройка вашей ОС ({diagnostics ? `${diagnostics.os} · ${diagnostics.display_server}` : "…"})
+          {t.osGuideTitle} (
+          {diagnostics ? `${diagnostics.os} · ${diagnostics.display_server}` : "…"})
         </h2>
         {diagnostics?.os === "linux" && (
           <ul className="list-disc list-inside text-xs text-slate-300 space-y-1">
-            <li>
-              На <strong>X11</strong> глобальные хоткеи и авто-вставка (<code>Ctrl+V</code>, в
-              терминалах автоматически <code>Ctrl+Shift+V</code>) работают без дополнительных
-              разрешений.
-            </li>
-            <li>
-              На <strong>Wayland</strong> назначьте системный глобальный хоткей в настройках
-              композитора (GNOME / KDE / Sway / Hyprland) на команду{" "}
-              <code>push2text-desktop --toggle</code> (передача сигнала через локальный Unix-сокет{" "}
-              <code>$XDG_RUNTIME_DIR/push2text.sock</code>, без сети).
-            </li>
-            <li>
-              Для автовставки на <strong>Wayland</strong> установите пакеты{" "}
-              <code>wl-clipboard</code> (<code>wl-copy</code> / <code>wl-paste</code>) и{" "}
-              <code>ydotool</code> (или <code>wtype</code>).
-            </li>
-            <li>
-              Скрытая история и настройки хранятся локально с правами <code>0600</code> (только
-              владелец).
-            </li>
+            <li>{t.linuxX11}</li>
+            <li>{t.linuxWaylandHotkey}</li>
+            <li>{t.linuxWaylandPaste}</li>
+            <li>{t.linuxPrivacy}</li>
           </ul>
         )}
         {diagnostics?.os === "macos" && (
-          <p className="text-xs text-slate-300">
-            Разрешите доступ к Микрофону и Универсальному доступу (Accessibility) в Системных
-            настройках macOS для вставки текста.
-          </p>
+          <p className="text-xs text-slate-300">{t.macosGuide}</p>
         )}
         {diagnostics?.os === "windows" && (
-          <p className="text-xs text-slate-300">
-            Проверьте в параметрах конфиденциальности Windows, что приложениям разрешён доступ к
-            микрофону.
-          </p>
+          <p className="text-xs text-slate-300">{t.windowsGuide}</p>
         )}
       </div>
 
       {/* 3. Self Diagnostics */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-100">Самодиагностика (Health Check)</h2>
+          <h2 className="text-sm font-semibold text-slate-100">{t.diagnosticsTitle}</h2>
           <button
             type="button"
             onClick={loadDiagnostics}
             className="text-xs text-sky-400 hover:text-sky-300"
           >
-            Перепроверить
+            {t.recheckBtn}
           </button>
         </div>
 
@@ -232,16 +210,8 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
 
       {/* 4. Privacy audit, safe report, and licenses */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100">
-          Проверка приватности и лицензии
-        </h2>
-        <p className="text-xs text-slate-300">
-          Независимая проверка нулевого трафика на Linux:{" "}
-          <code className="rounded bg-slate-950 px-1.5 py-0.5 text-emerald-300">
-            strace -f -e trace=network push2text-desktop
-          </code>{" "}
-          — ни одного исходящего соединения.
-        </p>
+        <h2 className="text-sm font-semibold text-slate-100">{t.privacyTitle}</h2>
+        <p className="text-xs text-slate-300">{t.privacyAuditBody}</p>
 
         <div className="flex flex-wrap gap-2">
           <button
@@ -250,14 +220,14 @@ export function HelpTab({ settings, onCopyText }: HelpTabProps) {
             disabled={!diagnostics}
             className="rounded-lg border border-slate-700 bg-slate-950 hover:border-sky-400 px-3 py-1.5 text-xs text-slate-200"
           >
-            Скопировать диагностический отчёт
+            {t.copyReportBtn}
           </button>
           <button
             type="button"
             onClick={handleToggleLicenses}
             className="rounded-lg border border-slate-700 bg-slate-950 hover:border-sky-400 px-3 py-1.5 text-xs text-slate-200"
           >
-            {showLicenses ? "Скрыть лицензии" : "Показать THIRD_PARTY_LICENSES.txt"}
+            {showLicenses ? t.hideLicenses : t.showLicenses}
           </button>
         </div>
 

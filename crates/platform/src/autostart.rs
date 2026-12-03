@@ -26,6 +26,7 @@ pub fn render_macos_launch_agent_plist(exe_path: &str) -> String {
   <key>ProgramArguments</key>
   <array>
     <string>{escaped}</string>
+    <string>--minimized</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -95,7 +96,7 @@ impl Autostart for OsAutostart {
             .map_err(|e| PlatformError::new(format!("cannot locate executable path: {e}")))?;
 
         let content = format!(
-            "[Desktop Entry]\nType=Application\nName=Push2Text\nComment=100% offline voice-to-text dictation\nExec=\"{}\"\nTerminal=false\nCategories=Utility;\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=Push2Text\nComment=100% offline voice-to-text dictation\nExec=\"{}\" --minimized\nTerminal=false\nCategories=Utility;\nX-GNOME-Autostart-enabled=true\n",
             exe.display()
         );
         fs::write(&path, content)
@@ -149,7 +150,7 @@ impl Autostart for OsAutostart {
 
         let exe = std::env::current_exe()
             .map_err(|e| PlatformError::new(format!("cannot locate executable path: {e}")))?;
-        let quoted = format!("\"{}\"", exe.display());
+        let quoted = format!("\"{}\" --minimized", exe.display());
 
         let status = Command::new("reg")
             .args([
@@ -222,6 +223,7 @@ mod tests {
         );
         assert!(plist.contains("<string>org.push2text.desktop</string>"));
         assert!(plist.contains("Push2Text &amp; Tools.app/Contents/MacOS/Push2Text"));
+        assert!(plist.contains("<string>--minimized</string>"));
         assert!(plist.contains("<key>RunAtLoad</key>"));
     }
 }

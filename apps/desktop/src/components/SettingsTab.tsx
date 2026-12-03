@@ -1,6 +1,8 @@
+import { TRANSLATIONS, type UiLang } from "../i18n";
 import type { AppSettings, AudioDeviceDto } from "../types";
 
 interface SettingsTabProps {
+  lang: UiLang;
   settings: AppSettings;
   devices: AudioDeviceDto[];
   saving: boolean;
@@ -13,7 +15,25 @@ interface SettingsTabProps {
 
 const SHORTCUT_PRESETS = ["RightAlt", "F9", "F8", "Pause", "Ctrl+Space", "Ctrl+Shift+Space"];
 
+function SelectChevron() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      fill="currentColor"
+      className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+    >
+      <path
+        fillRule="evenodd"
+        d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
 export function SettingsTab({
+  lang,
   settings,
   devices,
   saving,
@@ -23,21 +43,22 @@ export function SettingsTab({
   onSave,
   onRefreshDevices,
 }: SettingsTabProps) {
+  const t = TRANSLATIONS[lang].settings;
   const defaultDevice = devices.find((d) => d.is_default);
 
   return (
     <section className="space-y-6">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-          <h2 className="text-sm font-semibold text-slate-100">Управление диктовкой</h2>
+          <h2 className="text-sm font-semibold text-slate-100">{t.controlsTitle}</h2>
 
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Горячая клавиша (комбинация)</span>
+            <span className="text-xs text-slate-400">{t.shortcutLabel}</span>
             <input
               type="text"
               value={settings.shortcut}
               onChange={(e) => onChange({ ...settings, shortcut: e.target.value })}
-              placeholder="RightAlt или Ctrl+Space"
+              placeholder={t.shortcutPlaceholder}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
             />
           </label>
@@ -60,7 +81,7 @@ export function SettingsTab({
           </div>
 
           <label className="block space-y-1 pt-1">
-            <span className="text-xs text-slate-400">Режим триггера</span>
+            <span className="text-xs text-slate-400">{t.triggerModeLabel}</span>
             <div className="relative">
               <select
                 value={settings.mode}
@@ -68,42 +89,31 @@ export function SettingsTab({
                 className="w-full appearance-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
               >
                 <option value="push_to_talk" className="bg-slate-950 text-slate-100">
-                  Push-to-Talk (удерживать клавишу)
+                  {t.modePtt}
                 </option>
                 <option value="toggle" className="bg-slate-950 text-slate-100">
-                  Toggle (нажал — старт, нажал — стоп)
+                  {t.modeToggle}
                 </option>
               </select>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                  clipRule="evenodd"
-                />
-              </svg>
+              <SelectChevron />
             </div>
           </label>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-100">Аудио и процессор</h2>
+            <h2 className="text-sm font-semibold text-slate-100">{t.audioCpuTitle}</h2>
             <button
               type="button"
               onClick={onRefreshDevices}
               className="text-xs text-sky-400 hover:text-sky-300"
             >
-              Обновить список
+              {t.refreshDevices}
             </button>
           </div>
 
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Микрофон</span>
+            <span className="text-xs text-slate-400">{t.microphoneLabel}</span>
             <div className="relative">
               <select
                 value={settings.device_id}
@@ -112,8 +122,8 @@ export function SettingsTab({
               >
                 <option value="default" className="bg-slate-950 text-slate-100">
                   {defaultDevice
-                    ? `По умолчанию в системе — ${defaultDevice.name}`
-                    : "По умолчанию в системе"}
+                    ? `${t.systemDefault} — ${defaultDevice.name}`
+                    : t.systemDefault}
                 </option>
                 {devices.map((dev) => (
                   <option
@@ -121,34 +131,26 @@ export function SettingsTab({
                     value={dev.id}
                     className="bg-slate-950 text-slate-100"
                   >
-                    {dev.name} {dev.is_default ? "(по умолчанию)" : ""}
+                    {dev.name} {dev.is_default ? t.defaultSuffix : ""}
                   </option>
                 ))}
               </select>
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-              >
-                <path
-                  fillRule="evenodd"
-                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                  clipRule="evenodd"
-                />
-              </svg>
+              <SelectChevron />
             </div>
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Потоки CPU (0 = автоматически)</span>
+            <span className="text-xs text-slate-400">{t.cpuThreadsLabel}</span>
             <input
               type="number"
               min={0}
               max={64}
               value={settings.intra_op_threads}
               onChange={(e) =>
-                onChange({ ...settings, intra_op_threads: Math.max(0, Number(e.target.value) || 0) })
+                onChange({
+                  ...settings,
+                  intra_op_threads: Math.max(0, Number(e.target.value) || 0),
+                })
               }
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
             />
@@ -157,16 +159,42 @@ export function SettingsTab({
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100">Вставка текста и поведение</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-          <label className="flex items-center gap-2.5 cursor-pointer">
+        <h2 className="text-sm font-semibold text-slate-100">{t.behaviorTitle}</h2>
+
+        <label className="block space-y-1 max-w-xs">
+          <span className="text-xs text-slate-400">{t.languageLabel}</span>
+          <div className="relative">
+            <select
+              value={settings.language}
+              onChange={(e) => onChange({ ...settings, language: e.target.value })}
+              className="w-full appearance-none rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 pr-9 text-sm text-slate-100 focus:border-sky-400 focus:outline-none"
+            >
+              <option value="auto" className="bg-slate-950 text-slate-100">
+                {t.langAuto}
+              </option>
+              <option value="ru" className="bg-slate-950 text-slate-100">
+                {t.langRu}
+              </option>
+              <option value="en" className="bg-slate-950 text-slate-100">
+                {t.langEn}
+              </option>
+            </select>
+            <SelectChevron />
+          </div>
+        </label>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm pt-1">
+          <label className="flex items-start gap-2.5 cursor-pointer sm:col-span-2">
             <input
               type="checkbox"
               checked={settings.restore_clipboard}
               onChange={(e) => onChange({ ...settings, restore_clipboard: e.target.checked })}
-              className="rounded border-slate-600 bg-slate-950"
+              className="mt-1 rounded border-slate-600 bg-slate-950"
             />
-            <span>Восстанавливать буфер обмена после вставки</span>
+            <span>
+              {t.restoreClipboard}{" "}
+              <span className="text-xs text-slate-400">{t.restoreClipboardHint}</span>
+            </span>
           </label>
 
           <label className="flex items-center gap-2.5 cursor-pointer">
@@ -176,7 +204,7 @@ export function SettingsTab({
               onChange={(e) => onChange({ ...settings, copy_only: e.target.checked })}
               className="rounded border-slate-600 bg-slate-950"
             />
-            <span>Только копировать (без Ctrl+V)</span>
+            <span>{t.copyOnly}</span>
           </label>
 
           <label className="flex items-center gap-2.5 cursor-pointer">
@@ -186,7 +214,7 @@ export function SettingsTab({
               onChange={(e) => onChange({ ...settings, play_sounds: e.target.checked })}
               className="rounded border-slate-600 bg-slate-950"
             />
-            <span>Звуковые сигналы старт / стоп</span>
+            <span>{t.playSounds}</span>
           </label>
 
           <label className="flex items-center gap-2.5 cursor-pointer">
@@ -196,21 +224,34 @@ export function SettingsTab({
               onChange={(e) => onChange({ ...settings, autostart: e.target.checked })}
               className="rounded border-slate-600 bg-slate-950"
             />
-            <span>Запускать вместе с системой</span>
+            <span>{t.autostart}</span>
+          </label>
+
+          <label className="flex items-start gap-2.5 cursor-pointer sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={settings.hide_from_taskbar}
+              onChange={(e) => onChange({ ...settings, hide_from_taskbar: e.target.checked })}
+              className="mt-1 rounded border-slate-600 bg-slate-950"
+            />
+            <span>
+              {t.hideFromTaskbar}{" "}
+              <span className="text-xs text-slate-400">{t.hideFromTaskbarHint}</span>
+            </span>
           </label>
 
           <label className="flex items-center gap-2.5 cursor-pointer sm:col-span-2">
             <input
               type="checkbox"
               checked={settings.append_trailing_space}
-              onChange={(e) => onChange({ ...settings, append_trailing_space: e.target.checked })}
+              onChange={(e) =>
+                onChange({ ...settings, append_trailing_space: e.target.checked })
+              }
               className="rounded border-slate-600 bg-slate-950"
             />
             <span>
-              Добавлять пробел в конце фразы{" "}
-              <span className="text-xs text-slate-400">
-                (в терминалах и при «Только копировать» не добавляется)
-              </span>
+              {t.appendTrailingSpace}{" "}
+              <span className="text-xs text-slate-400">{t.appendTrailingSpaceHint}</span>
             </span>
           </label>
 
@@ -222,22 +263,18 @@ export function SettingsTab({
               className="rounded border-slate-600 bg-slate-950"
             />
             <span className="text-slate-300">
-              Разрешить переносы строк (\n) при вставке{" "}
-              <span className="text-xs text-amber-400">
-                (включите осторожно: в терминале \n запускает команду)
-              </span>
+              {t.allowMultiline}{" "}
+              <span className="text-xs text-amber-400">{t.allowMultilineHint}</span>
             </span>
           </label>
         </div>
       </div>
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-slate-100">Локальные файлы моделей (100% офлайн)</h2>
+        <h2 className="text-sm font-semibold text-slate-100">{t.modelsTitle}</h2>
         <div className="space-y-2.5">
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">
-              Папка модели GigaAM-v4 (должна содержать model.onnx, model.weights, vocab.txt)
-            </span>
+            <span className="text-xs text-slate-400">{t.modelDirLabel}</span>
             <input
               type="text"
               value={settings.model_dir}
@@ -248,7 +285,7 @@ export function SettingsTab({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">Файл Silero VAD (silero_vad.onnx, опционально)</span>
+            <span className="text-xs text-slate-400">{t.vadPathLabel}</span>
             <input
               type="text"
               value={settings.vad_model_path}
@@ -259,14 +296,12 @@ export function SettingsTab({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-xs text-slate-400">
-              Библиотека ONNX Runtime (libonnxruntime.so, если не рядом с бинарником)
-            </span>
+            <span className="text-xs text-slate-400">{t.ortPathLabel}</span>
             <input
               type="text"
               value={settings.ort_dylib_path}
               onChange={(e) => onChange({ ...settings, ort_dylib_path: e.target.value })}
-              placeholder="Оставьте пустым для автопоиска или укажите путь к libonnxruntime.so"
+              placeholder={t.ortPlaceholder}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-slate-100 focus:border-sky-400 focus:outline-none"
             />
           </label>
@@ -284,7 +319,7 @@ export function SettingsTab({
           onClick={onSave}
           className="rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 px-4 py-2 text-sm font-medium text-slate-950 transition-colors"
         >
-          {saving ? "Сохранение…" : "Сохранить и применить"}
+          {saving ? t.saving : t.saveBtn}
         </button>
       </div>
     </section>

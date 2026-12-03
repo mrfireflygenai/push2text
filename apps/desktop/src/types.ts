@@ -2,9 +2,11 @@ export interface ReplacementRuleDto {
   pattern: string;
   replacement: string;
   case_sensitive: boolean;
+  strip_trailing_period: boolean;
 }
 
 export interface AppSettings {
+  language: "auto" | "ru" | "en" | string;
   shortcut: string;
   mode: "push_to_talk" | "toggle" | string;
   device_id: string;
@@ -16,11 +18,23 @@ export interface AppSettings {
   append_trailing_space: boolean;
   play_sounds: boolean;
   autostart: boolean;
+  hide_from_taskbar: boolean;
   save_history: boolean;
   model_dir: string;
   vad_model_path: string;
   ort_dylib_path: string;
   replacements: ReplacementRuleDto[];
+}
+
+export interface ProjectLinksDto {
+  author_name: string;
+  version: string;
+  license: string;
+  github_url: string;
+  issues_url: string;
+  discussions_url: string;
+  boosty_url: string;
+  telegram_url: string;
 }
 
 export interface AudioDeviceDto {

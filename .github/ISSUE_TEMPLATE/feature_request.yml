@@ -1,0 +1,24 @@
+name: Feature Request / Предложение функции
+description: Suggest an improvement or new option / Предложить улучшение или новую опцию
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tip: For open-ended discussions and community voting, you can also post in **GitHub Discussions**!
+        Совет: для открытых обсуждений и голосования за идеи также отлично подходит **GitHub Discussions**!
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case / Задача или сценарий использования
+      description: What workflow would this improve? / Какой сценарий это улучшит?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / Предлагаемое решение
+      description: Describe how you envision this working / Опишите, как это должно работать
+    validations:
+      required: true

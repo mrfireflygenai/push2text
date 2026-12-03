@@ -162,10 +162,54 @@ pub fn prepare_paste_text(
     }
 }
 
-fn set_clipboard_text_with_retry(cb: &mut Clipboard, text: &str) -> Result<(), PlatformError> {
+const MAX_SAVED_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
+#[derive(Clone)]
+enum SavedClipboard {
+    Text(String),
+    Image(arboard::ImageData<'static>),
+}
+
+fn capture_clipboard(cb: &mut Clipboard) -> Option<SavedClipboard> {
+    if let Ok(text) = cb.get_text() {
+        return Some(SavedClipboard::Text(text));
+    }
+    if let Ok(img) = cb.get_image() {
+        if img.bytes.len() <= MAX_SAVED_IMAGE_BYTES {
+            let owned = arboard::ImageData {
+                width: img.width,
+                height: img.height,
+                bytes: img.into_owned_bytes(),
+            };
+            return Some(SavedClipboard::Image(owned));
+        }
+    }
+    None
+}
+
+fn set_clipboard_text_with_retry(
+    cb: &mut Clipboard,
+    text: &str,
+    exclude_from_history: bool,
+) -> Result<(), PlatformError> {
     let mut last_err = None;
     for attempt in 0..4 {
-        match cb.set_text(text.to_string()) {
+        #[cfg(target_os = "windows")]
+        let res = {
+            use arboard::SetExtWindows as _;
+            if exclude_from_history {
+                cb.set().exclude_from_history().text(text.to_string())
+            } else {
+                cb.set_text(text.to_string())
+            }
+        };
+        #[cfg(not(target_os = "windows"))]
+        let res = {
+            let _ = exclude_from_history;
+            cb.set_text(text.to_string())
+        };
+
+        match res {
             Ok(()) => return Ok(()),
             Err(err) => {
                 last_err = Some(err);
@@ -179,6 +223,32 @@ fn set_clipboard_text_with_retry(cb: &mut Clipboard, text: &str) -> Result<(), P
         "clipboard set_text failed: {}",
         last_err.map(|e| e.to_string()).unwrap_or_default()
     )))
+}
+
+fn restore_clipboard_with_retry(cb: &mut Clipboard, saved: SavedClipboard) {
+    match saved {
+        SavedClipboard::Text(prev) => {
+            let _ = set_clipboard_text_with_retry(cb, &prev, true);
+        }
+        SavedClipboard::Image(img) => {
+            for attempt in 0..4 {
+                #[cfg(target_os = "windows")]
+                let res = {
+                    use arboard::SetExtWindows as _;
+                    cb.set().exclude_from_history().image(img.clone())
+                };
+                #[cfg(not(target_os = "windows"))]
+                let res = cb.set_image(img.clone());
+
+                if res.is_ok() {
+                    break;
+                }
+                if attempt < 3 {
+                    thread::sleep(Duration::from_millis(15));
+                }
+            }
+        }
+    }
 }
 
 /// Active-window text injector keeping a persistent `arboard::Clipboard` handle.
@@ -219,7 +289,7 @@ impl SystemTextInjector {
         let cb = guard
             .as_mut()
             .ok_or_else(|| PlatformError::new("clipboard unavailable"))?;
-        set_clipboard_text_with_retry(cb, text)
+        set_clipboard_text_with_retry(cb, text, false)
     }
 }
 
@@ -252,13 +322,13 @@ impl TextInjector for SystemTextInjector {
             options.copy_only,
         );
 
-        let prev_text = if options.restore_clipboard && !options.copy_only {
-            cb.get_text().ok()
+        let prev_clipboard = if options.restore_clipboard && !options.copy_only {
+            capture_clipboard(cb)
         } else {
             None
         };
 
-        set_clipboard_text_with_retry(cb, &payload)?;
+        set_clipboard_text_with_retry(cb, &payload, !options.copy_only)?;
 
         if options.copy_only {
             return Ok(());
@@ -268,18 +338,87 @@ impl TextInjector for SystemTextInjector {
         thread::sleep(Duration::from_millis(50));
         simulate_paste_shortcut(is_terminal)?;
 
-        if let Some(previous) = prev_text {
+        if let Some(previous) = prev_clipboard {
             let restore_wait = options.restore_delay_ms.max(250);
             thread::sleep(Duration::from_millis(restore_wait));
             // Only restore if the user did not copy something else in the meantime.
             if let Ok(current) = cb.get_text() {
                 if current == payload {
-                    let _ = cb.set_text(previous);
+                    restore_clipboard_with_retry(cb, previous);
                 }
             }
         }
 
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WaylandClipboardKind {
+    Text,
+    ImagePng,
+    None,
+}
+
+pub(crate) fn select_wayland_clipboard_kind(list_types: &str) -> WaylandClipboardKind {
+    let mut has_png = false;
+    for raw_line in list_types.lines() {
+        let mime = raw_line.trim();
+        if matches!(
+            mime,
+            "text/plain;charset=utf-8" | "text/plain" | "UTF8_STRING"
+        ) {
+            return WaylandClipboardKind::Text;
+        }
+        if mime == "image/png" {
+            has_png = true;
+        }
+    }
+    if has_png {
+        WaylandClipboardKind::ImagePng
+    } else {
+        WaylandClipboardKind::None
+    }
+}
+
+#[cfg(target_os = "linux")]
+enum WaylandSavedClipboard {
+    Text(String),
+    ImagePng(Vec<u8>),
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_capture_clipboard() -> Option<WaylandSavedClipboard> {
+    use std::process::{Command, Stdio};
+
+    let Ok(types_out) = Command::new("wl-paste")
+        .arg("--list-types")
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return wayland_get_clipboard().map(WaylandSavedClipboard::Text);
+    };
+
+    if !types_out.status.success() {
+        return wayland_get_clipboard().map(WaylandSavedClipboard::Text);
+    }
+
+    let list = String::from_utf8_lossy(&types_out.stdout);
+    match select_wayland_clipboard_kind(&list) {
+        WaylandClipboardKind::Text => wayland_get_clipboard().map(WaylandSavedClipboard::Text),
+        WaylandClipboardKind::ImagePng => {
+            let out = Command::new("wl-paste")
+                .args(["--type", "image/png"])
+                .stderr(Stdio::null())
+                .output()
+                .ok()?;
+            if out.status.success() && !out.stdout.is_empty() && out.stdout.len() <= MAX_SAVED_IMAGE_BYTES {
+                Some(WaylandSavedClipboard::ImagePng(out.stdout))
+            } else {
+                None
+            }
+        }
+        WaylandClipboardKind::None => None,
     }
 }
 
@@ -293,8 +432,8 @@ fn inject_text_wayland(text: &str, options: &PasteOptions) -> Result<(), Platfor
         options.copy_only,
     );
 
-    let prev_text = if options.restore_clipboard && !options.copy_only {
-        wayland_get_clipboard()
+    let prev_clipboard = if options.restore_clipboard && !options.copy_only {
+        wayland_capture_clipboard()
     } else {
         None
     };
@@ -308,11 +447,18 @@ fn inject_text_wayland(text: &str, options: &PasteOptions) -> Result<(), Platfor
     thread::sleep(Duration::from_millis(50));
     simulate_wayland_paste(is_terminal)?;
 
-    if let Some(previous) = prev_text {
+    if let Some(previous) = prev_clipboard {
         let restore_wait = options.restore_delay_ms.max(250);
         thread::sleep(Duration::from_millis(restore_wait));
         if wayland_get_clipboard().as_deref() == Some(payload.as_str()) {
-            let _ = wayland_set_clipboard(&previous);
+            match previous {
+                WaylandSavedClipboard::Text(prev_text) => {
+                    let _ = wayland_set_clipboard(&prev_text);
+                }
+                WaylandSavedClipboard::ImagePng(png_bytes) => {
+                    let _ = wayland_set_clipboard_png(&png_bytes);
+                }
+            }
         }
     }
 
@@ -336,12 +482,26 @@ fn wayland_get_clipboard() -> Option<String> {
 
 #[cfg(target_os = "linux")]
 fn wayland_set_clipboard(text: &str) -> Result<(), PlatformError> {
+    wayland_set_clipboard_bytes(text.as_bytes(), None)
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_set_clipboard_png(png_bytes: &[u8]) -> Result<(), PlatformError> {
+    wayland_set_clipboard_bytes(png_bytes, Some("image/png"))
+}
+
+#[cfg(target_os = "linux")]
+fn wayland_set_clipboard_bytes(bytes: &[u8], mime_type: Option<&str>) -> Result<(), PlatformError> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
 
     // stdout and stderr MUST be null because wl-copy forks a background selection holder
     // that inherits pipes and would otherwise stall wait().
-    let mut child = Command::new("wl-copy")
+    let mut cmd = Command::new("wl-copy");
+    if let Some(mime) = mime_type {
+        cmd.args(["--type", mime]);
+    }
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -350,7 +510,7 @@ fn wayland_set_clipboard(text: &str) -> Result<(), PlatformError> {
 
     if let Some(mut stdin) = child.stdin.take() {
         stdin
-            .write_all(text.as_bytes())
+            .write_all(bytes)
             .map_err(|e| PlatformError::new(format!("wl-copy stdin write failed: {e}")))?;
     }
 
@@ -768,5 +928,25 @@ mod tests {
         assert_eq!(std::mem::size_of::<WinInput>(), expected);
         let inp = win_kbd_input(0x56, 0);
         assert_eq!(inp.input_type, 1);
+    }
+
+    #[test]
+    fn selects_wayland_clipboard_kind_from_mime_list() {
+        assert_eq!(
+            select_wayland_clipboard_kind("text/plain;charset=utf-8\nUTF8_STRING\n"),
+            WaylandClipboardKind::Text
+        );
+        assert_eq!(
+            select_wayland_clipboard_kind("image/png\n"),
+            WaylandClipboardKind::ImagePng
+        );
+        assert_eq!(
+            select_wayland_clipboard_kind("text/html\nimage/png\n"),
+            WaylandClipboardKind::ImagePng
+        );
+        assert_eq!(
+            select_wayland_clipboard_kind(""),
+            WaylandClipboardKind::None
+        );
     }
 }

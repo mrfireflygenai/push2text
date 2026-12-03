@@ -4,6 +4,10 @@
 apps/desktop/src-tauri/gen/
 apps/desktop/dist/
 apps/desktop/node_modules/
+dist-windows/
+dist-linux/
+dist-macos/
+__pycache__/
 
 # Clean-room ML models (reproduced via scripts/ or downloaded during CI release packaging)
 *.onnx
@@ -14,6 +18,9 @@ apps/desktop/node_modules/
 *.tar
 *.deb
 *.AppImage
+*.exe
+*.msi
+*.dmg
 
 # Audio test artifacts and local secrets
 *.wav
