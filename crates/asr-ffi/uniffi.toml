@@ -1,0 +1,8 @@
+[bindings.kotlin]
+package_name = "org.push2text.ime.ffi"
+cdylib_name = "push2text_asr_ffi"
+
+[bindings.swift]
+module_name = "Push2TextAsrFFI"
+ffi_module_name = "Push2TextAsrFFIInternal"
+cdylib_name = "push2text_asr_ffi"

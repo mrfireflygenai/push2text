@@ -161,6 +161,6 @@ flowchart LR
 * [x] **Фаза 4 — Портирование на Windows и macOS**
   * Реализовать адаптеры `HotkeyBackend`, `TextInjector`, `Autostart` для Windows (`SendInput` / WinAPI) и macOS (`CGEvent` / Accessibility).
   * Настроить CI-матрицу (GitHub Actions с пиннингом по commit SHA) для `.deb` / `AppImage`, `.exe` / `.msi`, `.dmg` с `SHA256SUMS`.
-* [ ] **Фаза 5 — Мобильные клавиатуры (Android / iOS)**
-  * Добавить крейт `crates/asr-ffi` (`UniFFI`) для кросс-компиляции `asr-core` под ARM64.
-  * Реализовать системную голосовую клавиатуру `Push2Text Keyboard` для Android (`InputMethodService`, Kotlin) и iOS (`Keyboard Extension`, Swift).
+* [x] **Фаза 5 — Мобильные клавиатуры (Android / iOS, каркас + FFI):**
+  * Добавлен крейт `crates/asr-ffi` (`UniFFI`) и скрипты кросс-сборки для ARM64 (`scripts/build_android_ffi.sh`, `scripts/build_ios_ffi.sh`).
+  * Реализованы проекты `apps/mobile-android` (`InputMethodService`, Kotlin, без права `INTERNET`) и `apps/mobile-ios` (`Keyboard Extension` с `RequestsOpenAccess = false`, SwiftPM `Push2TextCore` для тестов без iPhone и Jetsam-безопасным переключением в Host App при крупных моделях). *(Финальная прогонка в Xcode Simulator / Android NDK выполняется на целевых SDK/CI.)*

@@ -68,6 +68,9 @@ jobs:
           python3 -m py_compile scripts/export_models.py
           python3 scripts/export_models.py --help >/dev/null
 
+      - name: Verify mobile Android/iOS projects, UniFFI bindings, and offline invariants
+        run: python3 scripts/verify_mobile_projects.py
+
       - name: Clean-room check (no personal home paths committed)
         run: |
           if git grep -E "/home/[a-zA-Z0-9_-]+"; then
@@ -147,3 +150,6 @@ jobs:
 
       - name: Check desktop release binary with custom-protocol
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --release --features custom-protocol
+
+      - name: Run iOS Swift core unit tests (no physical iPhone required)
+        run: swift test --package-path apps/mobile-ios/Push2TextKit

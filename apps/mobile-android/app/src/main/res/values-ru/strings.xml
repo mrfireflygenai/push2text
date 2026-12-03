@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Push2Text Клавиатура</string>
+    <string name="ime_service_label">Push2Text Голосовая клавиатура</string>
+    <string name="subtype_bilingual">Голос (RU / EN Офлайн)</string>
+    <string name="subtype_english">Голос (EN Офлайн)</string>
+
+    <string name="status_idle_ptt">Удерживайте для диктовки офлайн</string>
+    <string name="status_idle_toggle">Нажмите для старта диктовки офлайн</string>
+    <string name="status_recording">Слушаю… отпустите для распознавания</string>
+    <string name="status_recording_toggle">Слушаю… нажмите для остановки</string>
+    <string name="status_transcribing">Распознавание на устройстве…</string>
+    <string name="status_no_mic">Нужно разрешение на микрофон</string>
+
+    <string name="btn_hold_to_speak">Удерживайте для диктовки</string>
+    <string name="btn_tap_to_speak">Нажмите и говорите</string>
+    <string name="btn_tap_to_stop">Нажмите для остановки</string>
+
+    <string name="key_globe">ABC</string>
+    <string name="key_space">Пробел</string>
+    <string name="key_period">.</string>
+    <string name="key_backspace">⌫</string>
+    <string name="key_enter">↵</string>
+
+    <string name="setup_title">Push2Text Клавиатура (100% Офлайн)</string>
+    <string name="setup_privacy">Без доступа в интернет. Запись и распознавание речи выполняются только на устройстве.</string>
+    <string name="btn_grant_mic">Разрешить микрофон</string>
+    <string name="btn_enable_keyboard">Включить в настройках клавиатур</string>
+    <string name="btn_choose_keyboard">Выбрать Push2Text</string>
+    <string name="mode_ptt">Push-to-Talk (удержание)</string>
+    <string name="mode_toggle">Toggle (нажал — говорит)</string>
+    <string name="sandbox_hint">Нажмите сюда и переключитесь на Push2Text для проверки диктовки…</string>
+</resources>

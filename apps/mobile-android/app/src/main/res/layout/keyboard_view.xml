@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/p2t_bg_deep"
+    android:orientation="vertical"
+    android:paddingStart="12dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/status_idle_ptt"
+            android:textColor="@color/p2t_text_muted"
+            android:textSize="13sp" />
+
+        <View
+            android:id="@+id/rmsMeterBar"
+            android:layout_width="64dp"
+            android:layout_height="6dp"
+            android:layout_marginStart="8dp"
+            android:background="@color/p2t_accent_sky"
+            android:pivotX="0dp"
+            android:scaleX="0.08" />
+    </LinearLayout>
+
+    <Button
+        android:id="@+id/btnDictate"
+        android:layout_width="match_parent"
+        android:layout_height="84dp"
+        android:background="@drawable/bg_dictate_button"
+        android:text="@string/btn_hold_to_speak"
+        android:textAllCaps="false"
+        android:textColor="@color/p2t_text_primary"
+        android:textSize="17sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnGlobe"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1.1"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/key_globe"
+            android:textAllCaps="false"
+            android:textColor="@color/p2t_text_primary"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/btnPeriod"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="0.8"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/key_period"
+            android:textColor="@color/p2t_text_primary"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnSpace"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="2.5"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/key_space"
+            android:textAllCaps="false"
+            android:textColor="@color/p2t_text_muted"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnBackspace"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1.0"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/key_backspace"
+            android:textColor="@color/p2t_text_primary"
+            android:textSize="16sp" />
+
+        <Button
+            android:id="@+id/btnEnter"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.1"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/key_enter"
+            android:textColor="@color/p2t_accent_sky"
+            android:textSize="16sp" />
+    </LinearLayout>
+</LinearLayout>

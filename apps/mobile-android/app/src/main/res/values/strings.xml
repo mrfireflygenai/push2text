@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Push2Text Keyboard</string>
+    <string name="ime_service_label">Push2Text Voice Keyboard</string>
+    <string name="subtype_bilingual">Voice (RU / EN Offline)</string>
+    <string name="subtype_english">Voice (EN Offline)</string>
+
+    <string name="status_idle_ptt">Hold to dictate offline</string>
+    <string name="status_idle_toggle">Tap to start offline dictation</string>
+    <string name="status_recording">Listening… release to transcribe</string>
+    <string name="status_recording_toggle">Listening… tap to transcribe</string>
+    <string name="status_transcribing">Recognizing locally…</string>
+    <string name="status_no_mic">Microphone permission required</string>
+
+    <string name="btn_hold_to_speak">Hold to Dictate</string>
+    <string name="btn_tap_to_speak">Tap to Dictate</string>
+    <string name="btn_tap_to_stop">Tap to Stop</string>
+
+    <string name="key_globe">ABC</string>
+    <string name="key_space">Space</string>
+    <string name="key_period">.</string>
+    <string name="key_backspace">⌫</string>
+    <string name="key_enter">↵</string>
+
+    <string name="setup_title">Push2Text Keyboard (100% Offline)</string>
+    <string name="setup_privacy">Zero internet permissions. Audio and speech recognition stay strictly on your device.</string>
+    <string name="btn_grant_mic">Grant Microphone Permission</string>
+    <string name="btn_enable_keyboard">Enable in System Keyboards</string>
+    <string name="btn_choose_keyboard">Select Push2Text Keyboard</string>
+    <string name="mode_ptt">Push-to-Talk (Hold)</string>
+    <string name="mode_toggle">Toggle (Tap Start / Stop)</string>
+    <string name="sandbox_hint">Tap here and switch to Push2Text Keyboard to test offline dictation…</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Push2Text" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/p2t_bg_deep</item>
+        <item name="android:statusBarColor">@color/p2t_bg_deep</item>
+        <item name="android:navigationBarColor">@color/p2t_bg_deep</item>
+        <item name="colorPrimary">@color/p2t_accent_sky</item>
+        <item name="colorAccent">@color/p2t_accent_sky</item>
+    </style>
+</resources>

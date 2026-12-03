@@ -8,6 +8,14 @@ dist-windows/
 dist-linux/
 dist-macos/
 __pycache__/
+apps/mobile-android/.gradle/
+apps/mobile-android/app/build/
+apps/mobile-android/app/src/main/jniLibs/
+apps/mobile-ios/Push2TextKit/.build/
+*.xcframework/
+*.apk
+*.aab
+*.ipa
 
 # Clean-room ML models (reproduced via scripts/ or downloaded during CI release packaging)
 *.onnx

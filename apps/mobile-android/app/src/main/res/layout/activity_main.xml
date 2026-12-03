@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/p2t_bg_deep">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/setup_title"
+            android:textColor="@color/p2t_text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/setup_privacy"
+            android:textColor="@color/p2t_text_muted"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/tvDiagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_key_pill"
+            android:padding="14dp"
+            android:textColor="@color/p2t_text_primary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnGrantMic"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_dictate_button"
+            android:text="@string/btn_grant_mic"
+            android:textAllCaps="false"
+            android:textColor="@color/p2t_text_primary" />
+
+        <Button
+            android:id="@+id/btnEnableIme"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/btn_enable_keyboard"
+            android:textAllCaps="false"
+            android:textColor="@color/p2t_text_primary" />
+
+        <Button
+            android:id="@+id/btnPickIme"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_key_pill"
+            android:text="@string/btn_choose_keyboard"
+            android:textAllCaps="false"
+            android:textColor="@color/p2t_accent_sky" />
+
+        <RadioGroup
+            android:id="@+id/rgTriggerMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_key_pill"
+            android:padding="12dp">
+
+            <RadioButton
+                android:id="@+id/rbPtt"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/mode_ptt"
+                android:textColor="@color/p2t_text_primary" />
+
+            <RadioButton
+                android:id="@+id/rbToggle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/mode_toggle"
+                android:textColor="@color/p2t_text_primary" />
+        </RadioGroup>
+
+        <EditText
+            android:id="@+id/etSandbox"
+            android:layout_width="match_parent"
+            android:layout_height="120dp"
+            android:layout_marginTop="18dp"
+            android:background="@drawable/bg_key_pill"
+            android:gravity="top|start"
+            android:hint="@string/sandbox_hint"
+            android:inputType="textMultiLine|textCapSentences"
+            android:padding="12dp"
+            android:textColor="@color/p2t_text_primary"
+            android:textColorHint="@color/p2t_text_muted" />
+    </LinearLayout>
+</ScrollView>

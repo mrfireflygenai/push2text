@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="p2t_bg_deep">#08142B</color>
+    <color name="p2t_bg_surface">#0E2346</color>
+    <color name="p2t_bg_elevated">#163564</color>
+    <color name="p2t_accent_sky">#38BDF8</color>
+    <color name="p2t_accent_sky_dim">#1E4E79</color>
+    <color name="p2t_text_primary">#F8FAFC</color>
+    <color name="p2t_text_muted">#94A3B8</color>
+    <color name="p2t_error_rose">#FB7185</color>
+</resources>

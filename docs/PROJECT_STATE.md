@@ -13,7 +13,7 @@
 * **[x] Phase 3:** Linux Wayland & Hardening — `--toggle` CLI flag + `$XDG_RUNTIME_DIR/push2text.sock` (`0600`, `AF_UNIX`), `wl-copy`/`wl-paste` + `ydotool`/`wtype` paste backend, `packaging/linux/apparmor-push2text` (`deny network`), `scripts/export_models.py`, all-in-one `.deb` & `.AppImage` packaging, GitHub Actions CI (`cargo-deny`, pinned SHAs), and `strace -f -e trace=network` verification (`0` IPv4/IPv6 calls).
 * **[x] Phase 4:** Windows & macOS Porting + Cross-Platform Packaging — Win32 `GetAsyncKeyState`, `SendInput`, `HKCU\...\Run` (`CREATE_NO_WINDOW`), CoreGraphics `CGEventSourceKeyState`, `CGEventPost` + `AXIsProcessTrusted()`, macOS LaunchAgent + `Info.plist`, cross-platform icons (`.ico`, `.icns`, PNG), zero-config bundled asset auto-discovery (`APPDIR`, `../share`, `../Resources`, `../Frameworks`, `resources/`), `scripts/package_windows.ps1`, `scripts/package_macos.sh`, 3-OS CI matrix (`ci.yml`), and clean-room all-in-one `release.yml` pipeline.
 * **[x] Phase 4.5 (v0.2.0):** Internationalization & UX Polish — clipboard text + image restoration (up to 32 MB, `arboard` `image-data` + Wayland `image/png`) + Windows `Win+V` exclusion (`exclude_from_history`), `RU`/`EN`/`Auto` UI + tray + diagnostics localization (`i18n.rs`, `src/i18n.ts`), tray-only default (`hide_from_taskbar: true`) + silent `--minimized` autostart across Linux/Windows/macOS, privacy-first history (`save_history: false` by default), auto-replacement trailing period stripping (automatic on whole-utterance match + per-rule `strip_trailing_period`), About tab with allowlisted browser links (`links.rs`), bilingual `README.md` / `README.ru.md` + `.github/FUNDING.yml` & `.github/ISSUE_TEMPLATE/`, and macOS `AF_UNIX` `SUN_LEN` test fix.
-* **[ ] Phase 5 (Upcoming):** `crates/asr-ffi` (`UniFFI`) + mobile system keyboard `Push2Text Keyboard` (Android Kotlin `InputMethodService` & iOS Swift `Keyboard Extension`).
+* **[x] Phase 5 (Core + Mobile Scaffolds Implemented):** `crates/asr-ffi` (`UniFFI 0.29`, zero network crates, pure-Rust PCM16/sinc resampler/RMS helpers), reproducible `scripts/build_android_ffi.sh` & `scripts/build_ios_ffi.sh`, `apps/mobile-android` (`Push2Text Keyboard` Kotlin `InputMethodService` + `AudioRecord` + JVM tests), and `apps/mobile-ios` (`Push2TextKit` SwiftPM core + `KeyboardViewController` with `RequestsOpenAccess = false` + `MemoryBudgetGuard` Jetsam Host App handoff + XCTests runnable via `swift test` without a physical iPhone). *(Hardware/Android-SDK/macOS-Xcode build verification pending target toolchains.)*
 
 ---
 
@@ -30,27 +30,34 @@ push2text/
 │   │   ├── src/vocab.rs       # Greedy CTC decoding preserving leading ASCII spaces
 │   │   ├── src/onnx_guard.rs  # Zero-dep protobuf external_data path-traversal guard + SHA-256
 │   │   └── examples/transcribe_wav.rs
+│   ├── asr-ffi/
+│   │   ├── Cargo.toml         # UniFFI 0.29 cdylib/staticlib + bindgen-cli feature
+│   │   ├── uniffi.toml        # org.push2text.ime.ffi (Kotlin) & Push2TextAsrFFI (Swift)
+│   │   └── src/               # Push2TextEngine, PCM16/sinc resampler/RMS helpers
 │   └── platform/
 │       ├── src/lib.rs         # Traits: AudioInput, HotkeyBackend, TextInjector, Autostart
 │       ├── src/audio.rs       # Linux PipeWire (pactl/pw-record/pw-play) + cross-platform cpal
 │       ├── src/hotkey.rs      # X11 grab+keymap, Wayland --toggle guard, Win32 GetAsyncKeyState, macOS CGEvent
 │       ├── src/paste.rs       # arboard + XTest / wl-copy+ydotool+wtype / Win32 SendInput / macOS CGEvent
 │       └── src/autostart.rs   # XDG .desktop / Windows HKCU Run / macOS LaunchAgent plist
-├── apps/desktop/
-│   ├── src/                   # React 19 + TypeScript + Tailwind v4 UI + non-focus Overlay
-│   └── src-tauri/
-│       ├── Info.plist         # macOS NSMicrophoneUsageDescription
-│       ├── tauri.conf.json    # CSP connect-src 'none', webviewInstallMode: skip, Linux deb metadata
-│       ├── icons/             # Clean-room icon.png, icon.ico, icon.icns, PNGs
-│       └── src/
-│           ├── main.rs        # Handles CLI flags (--toggle, --version, --help) before GTK/Tauri init
-│           ├── lib.rs         # Tray menu, silent --minimized startup, window close/minimize-to-tray, Tauri IPC command registry
-│           ├── i18n.rs        # OS locale detection (auto/ru/en), tray & diagnostic localization
-│           ├── links.rs       # Project links config & allowlisted external browser launcher
-│           ├── ipc.rs         # Cross-platform single-instance guard + local IPC (AF_UNIX 0600 on Unix, local named pipe with PIPE_REJECT_REMOTE_CLIENTS on Windows)
-│           ├── app_state.rs   # Dictation orchestrator + live 50ms RMS overlay stream
-│           ├── commands.rs    # Settings, history, sandbox, Wayland/macOS/hardware diagnostics, project links
-│           └── storage.rs     # 0600 persistence + auto-discovery (APPDIR, Resources, Frameworks, $XDG_DATA_HOME)
+├── apps/
+│   ├── desktop/               # Tauri v2 + React 19 + TypeScript + Tailwind v4 UI + non-focus Overlay
+│   │   ├── src/               # React 19 + TypeScript + Tailwind v4 UI + non-focus Overlay
+│   │   └── src-tauri/
+│   │       ├── Info.plist     # macOS NSMicrophoneUsageDescription
+│   │       ├── tauri.conf.json# CSP connect-src 'none', webviewInstallMode: skip, Linux deb metadata, Windows NSIS/WiX images
+│   │       ├── icons/         # Clean-room SVG, PNGs, Windows ICO + NSIS/WiX BMPs, macOS ICNS
+│   │       └── src/
+│   │           ├── main.rs        # Handles CLI flags (--toggle, --version, --help) before GTK/Tauri init
+│   │           ├── lib.rs         # Tray menu, silent --minimized startup, window close/minimize-to-tray, Tauri IPC command registry
+│   │           ├── i18n.rs        # OS locale detection (auto/ru/en), tray & diagnostic localization
+│   │           ├── links.rs       # Project links config & allowlisted external browser launcher
+│   │           ├── ipc.rs         # Cross-platform single-instance guard + local IPC (AF_UNIX 0600 on Unix, local named pipe with PIPE_REJECT_REMOTE_CLIENTS on Windows)
+│   │           ├── app_state.rs   # Dictation orchestrator + live 50ms RMS overlay stream
+│   │           ├── commands.rs    # Settings, history, sandbox, Wayland/macOS/hardware diagnostics, project links
+│   │           └── storage.rs     # 0600 persistence + auto-discovery (APPDIR, Resources, Frameworks, $XDG_DATA_HOME)
+│   ├── mobile-android/        # Android Kotlin InputMethodService (zero INTERNET permission) + JVM tests
+│   └── mobile-ios/            # SwiftPM Push2TextCore + iOS Keyboard Extension (RequestsOpenAccess=false) + Host App handoff
 ├── packaging/linux/
 │   └── apparmor-push2text     # Strict AppArmor confinement (`deny network inet/inet6/raw/packet`)
 ├── scripts/
@@ -102,4 +109,6 @@ push2text/
    * Preserved clipboard images (up to 32 MB) alongside text across Windows/macOS/X11 (`arboard` `image-data`) and Linux Wayland (`wl-paste --list-types` / `wl-copy --type image/png`), plus Windows `Win+V` history exclusion (`exclude_from_history()`) during temporary dictation pastes.
    * Added `language` (`auto` | `ru` | `en`), full RU/EN UI/tray/overlay/diagnostics localization, `About` tab with allowlisted external links (`links.rs`), bilingual `README.md` / `README.ru.md`, `.github/FUNDING.yml`, and bilingual issue templates.
    * Added tray-only mode (`hide_from_taskbar: true`), silent `--minimized` autostart across Linux/Windows/macOS, `save_history: false` default, whole-utterance + per-rule `strip_trailing_period` auto-replacement handling, and shortened `ipc::tests` socket path for macOS `SUN_LEN`.
-2. **Start Phase 5 (`crates/asr-ffi` via `UniFFI`):** expose `asr-core` cleanly to Kotlin (`Android InputMethodService`) and Swift (`iOS Keyboard Extension`) and begin building `Push2Text Keyboard`.
+2. **Phase 5 Mobile Follow-Up (on target toolchains / CI):**
+   * Run `swift test --package-path apps/mobile-ios/Push2TextKit` and `./scripts/build_ios_ffi.sh` on macOS CI / Xcode Simulator (no physical iPhone required).
+   * Run `./scripts/build_android_ffi.sh` and `./gradlew testDebugUnitTest` with Android SDK/NDK installed and test on an Android emulator or device.

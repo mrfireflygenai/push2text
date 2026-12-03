@@ -25,11 +25,11 @@ fn default_ort_lib_name() -> &'static str {
     {
         "onnxruntime.dll"
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         "libonnxruntime.dylib"
     }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos"), not(target_os = "ios")))]
     {
         "libonnxruntime.so"
     }

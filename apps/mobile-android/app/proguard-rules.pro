@@ -1,0 +1,3 @@
+-keep class org.push2text.ime.ffi.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn java.awt.*

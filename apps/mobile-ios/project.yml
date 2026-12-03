@@ -1,0 +1,56 @@
+name: Push2Text
+options:
+  bundleIdPrefix: org.push2text.ime
+  deploymentTarget:
+    iOS: "15.0"
+packages:
+  Push2TextKit:
+    path: Push2TextKit
+targets:
+  Push2Text:
+    type: application
+    platform: iOS
+    sources:
+      - path: Push2TextApp
+      - path: Shared
+      - path: Push2TextKit/Sources/Push2TextAsrFFI/Push2TextAsrFFI.swift
+    info:
+      path: Push2TextApp/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.push2text.ime
+        SWIFT_OBJC_BRIDGING_HEADER: Push2TextKit/Sources/Push2TextAsrFFI/Push2TextAsrFFIInternal.h
+    entitlements:
+      path: Push2TextApp/Push2TextApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.push2text.ime
+    dependencies:
+      - package: Push2TextKit
+        product: Push2TextCore
+      - xcframework: Push2TextKit/Push2TextAsrFFI.xcframework
+      - target: Push2TextKeyboard
+        embed: true
+
+  Push2TextKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Push2TextKeyboard
+      - path: Shared
+      - path: Push2TextKit/Sources/Push2TextAsrFFI/Push2TextAsrFFI.swift
+    info:
+      path: Push2TextKeyboard/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.push2text.ime.keyboard
+        SWIFT_OBJC_BRIDGING_HEADER: Push2TextKit/Sources/Push2TextAsrFFI/Push2TextAsrFFIInternal.h
+    entitlements:
+      path: Push2TextKeyboard/Push2TextKeyboard.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.org.push2text.ime
+    dependencies:
+      - package: Push2TextKit
+        product: Push2TextCore
+      - xcframework: Push2TextKit/Push2TextAsrFFI.xcframework

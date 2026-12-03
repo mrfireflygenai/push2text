@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/asr-core",
+    "crates/asr-ffi",
     "crates/platform",
 ]
 exclude = [
