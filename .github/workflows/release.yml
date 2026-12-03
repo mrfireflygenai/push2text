@@ -163,7 +163,7 @@ jobs:
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: push2text-${{ matrix.target }}
+          name: push2text-bundle-${{ matrix.target }}
           path: dist-artifacts/
 
   publish-release:
@@ -176,7 +176,7 @@ jobs:
       - name: Download all platform bundle artifacts
         uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
         with:
-          pattern: push2text-*
+          pattern: push2text-bundle-*
           merge-multiple: true
           path: release-assets
 
