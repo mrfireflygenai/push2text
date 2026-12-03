@@ -228,8 +228,9 @@ pub fn run() {
             }
             tray_builder.build(app)?;
 
-            apply_taskbar_visibility(app.handle(), initial_settings.hide_from_taskbar);
-            if !start_minimized {
+            if start_minimized {
+                apply_taskbar_visibility(app.handle(), initial_settings.hide_from_taskbar);
+            } else {
                 show_main_window(app.handle());
             }
 

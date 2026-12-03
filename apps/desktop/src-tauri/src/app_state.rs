@@ -462,12 +462,29 @@ pub fn show_main_window(app: &AppHandle) {
     let app_handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = app_handle.get_webview_window("main") {
-            let _ = win.set_skip_taskbar(hide_from_taskbar);
             let _ = win.unminimize();
             let _ = win.show();
+            let _ = win.set_skip_taskbar(hide_from_taskbar);
             let _ = win.set_focus();
         }
     });
+
+    #[cfg(target_os = "linux")]
+    {
+        let app_delayed = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            let app_main = app_delayed.clone();
+            let _ = app_delayed.run_on_main_thread(move || {
+                if let Some(win) = app_main.get_webview_window("main") {
+                    if win.is_visible().unwrap_or(false) {
+                        let _ = win.set_skip_taskbar(hide_from_taskbar);
+                        let _ = win.set_focus();
+                    }
+                }
+            });
+        });
+    }
 }
 
 /// Enforce non-activating, click-through, always-on-top properties on the overlay window.
@@ -476,6 +493,7 @@ pub fn configure_overlay_window(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         if let Some(overlay) = app_handle.get_webview_window("overlay") {
             let _ = overlay.set_focusable(false);
+            #[cfg(not(target_os = "linux"))]
             let _ = overlay.set_ignore_cursor_events(true);
             let _ = overlay.set_always_on_top(true);
         }
@@ -500,7 +518,6 @@ fn show_overlay(app: &AppHandle, overlay_gen: &Arc<AtomicU64>) {
         }
         if let Some(overlay) = app_handle.get_webview_window("overlay") {
             let _ = overlay.set_focusable(false);
-            let _ = overlay.set_ignore_cursor_events(true);
             let _ = overlay.set_always_on_top(true);
             if let Ok(Some(monitor)) = overlay.primary_monitor() {
                 let size = monitor.size();
@@ -512,8 +529,35 @@ fn show_overlay(app: &AppHandle, overlay_gen: &Arc<AtomicU64>) {
                 }
             }
             let _ = overlay.show();
+            #[cfg(not(target_os = "linux"))]
+            let _ = overlay.set_ignore_cursor_events(true);
         }
     });
+
+    #[cfg(target_os = "linux")]
+    {
+        let app_delayed = app.clone();
+        let gen_delayed = Arc::clone(overlay_gen);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            if gen_delayed.load(Ordering::SeqCst) != target_gen {
+                return;
+            }
+            let app_main = app_delayed.clone();
+            let _ = app_delayed.run_on_main_thread(move || {
+                if gen_delayed.load(Ordering::SeqCst) != target_gen {
+                    return;
+                }
+                if let Some(overlay) = app_main.get_webview_window("overlay") {
+                    if overlay.is_visible().unwrap_or(false) {
+                        // On Linux GTK/X11, `input_shape_combine_region` unwraps `window.window()`,
+                        // which is only realized after the overlay has been shown.
+                        let _ = overlay.set_ignore_cursor_events(true);
+                    }
+                }
+            });
+        });
+    }
 }
 
 fn hide_overlay(app: &AppHandle, overlay_gen: &Arc<AtomicU64>) {
