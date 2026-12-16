@@ -37,9 +37,9 @@ jobs:
             libxtst-dev
 
       - name: Run cargo-deny security & license check (workspace)
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2
-        with:
-          command: check bans licenses sources
+        run: |
+          cargo install cargo-deny --version 0.20.2 --locked
+          cargo deny check bans licenses sources
 
       - name: Verify zero outbound network/TLS crates in desktop Linux build
         run: |
