@@ -179,4 +179,5 @@ The release `.deb` checksum can be independently verified against
 ```bash
 sha256sum Push2Text_0.3.0_amd64.deb
 grep Push2Text_0.3.0_amd64.deb SHA256SUMS.txt
+# 146708d34cd1003f0e945587d7b9730f2828a5306723e540ff74fc724de50452
 ```

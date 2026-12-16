@@ -1,14 +1,14 @@
 # Maintainer: Push2Text maintainers <https://github.com/mrfireflygenai/push2text>
 #
 # Arch Linux package for the official prebuilt Push2Text Linux release.
-# The upstream .deb already bundles the desktop binary, GigaAM-v4 + Silero VAD
-# ONNX models and ONNX Runtime, so this package repacks those files under /usr.
+# The upstream .deb already bundles the desktop binary, GigaAM-Dev GGUF +
+# Silero VAD models and ONNX Runtime, so this package repacks those files under /usr.
 
 pkgname=push2text-bin
 _pkgname=Push2Text
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
-pkgdesc="100% offline zero-network voice-to-text dictation (GigaAM-v4 + Silero VAD, prebuilt)"
+pkgdesc="100% offline zero-network voice-to-text dictation (GigaAM-Dev GGUF + Silero VAD, prebuilt)"
 arch=('x86_64')
 url="https://github.com/mrfireflygenai/push2text"
 license=('MIT')
@@ -36,7 +36,7 @@ source=(
 )
 noextract=("${_pkgname}_${pkgver}_amd64.deb")
 sha256sums=(
-  '6082bfea62e65bbd9b2c81d406abb2f55367e46ea48db44d76070d1cec0e3b25'
+  '146708d34cd1003f0e945587d7b9730f2828a5306723e540ff74fc724de50452'
   '97b083b1bbc3bf80921aee42074281b65925d7769b1b584921e47585d78b9d83'
   '773aadbe71e426f4539521c79a52e2ed47a3251685e365fdcfa9218922892fef'
 )
