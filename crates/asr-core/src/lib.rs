@@ -3,12 +3,18 @@
 pub mod engine;
 pub mod error;
 pub mod features;
+#[cfg(feature = "gguf")]
+pub mod gguf;
 pub mod onnx_guard;
 pub mod vad;
 pub mod vocab;
 
 pub use engine::{AsrConfig, AsrEngine};
 pub use error::AsrError;
+#[cfg(feature = "gguf")]
+pub use gguf::{
+    resolve_gguf_model_path, GgufAsrConfig, GgufAsrEngine, GGUF_MODEL_FILENAME, GGUF_MODEL_SHA256,
+};
 pub use features::{build_htk_mel_filterbank, MelExtractor, SAMPLE_RATE};
 pub use onnx_guard::{
     is_safe_external_data_location, sha256_file, validate_onnx_model, verify_sha256,

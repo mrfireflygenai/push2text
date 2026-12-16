@@ -21,6 +21,7 @@ apps/mobile-ios/Push2TextKit/.build/
 # Clean-room ML models (reproduced via scripts/ or downloaded during CI release packaging)
 *.onnx
 *.weights
+*.gguf
 *.bin
 *.pt
 *.pth

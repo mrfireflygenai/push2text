@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """Clean-room model preparation and verification script for Push2Text (MIT).
 
-Reproducibly prepares:
-  1. GigaAM-v4 ASR (ONNX dynamic INT8: model.onnx, model.weights, vocab.txt, config.yaml)
-     from upstream https://github.com/salute-developers/GigaAM.
+Reproducibly prepares desktop models by default:
+  1. GigaAM-Dev ASR GGUF (GigaAM-Dev-Q8_0.gguf, Q8_0) from
+     https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF with mandatory strict
+     SHA-256 verification (for transcribe.cpp/ggml on desktop).
   2. Silero VAD v5.1.2 (silero_vad.onnx) from https://github.com/snakers4/silero-vad
      with mandatory SHA-256 verification.
+
+Mobile keyboards still use the legacy ONNX ASR pipeline; pass
+``--onnx-for-mobile`` to export GigaAM-v4 dynamic INT8 ONNX
+(model.onnx, model.weights, vocab.txt, config.yaml) instead of the GGUF.
 """
 
 from __future__ import annotations
@@ -20,12 +25,22 @@ import sys
 import tempfile
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_SILERO_URL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/v5.1.2/"
     "src/silero_vad/data/silero_vad.onnx"
 )
 DEFAULT_SILERO_SHA256 = "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"
+
+GGUF_FILENAME = "GigaAM-Dev-Q8_0.gguf"
+# Pinned to Hugging Face revision 102584fc3d286fb9bbfdffdec223141fe8000a2f.
+DEFAULT_GGUF_URL = (
+    "https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF/resolve/"
+    "102584fc3d286fb9bbfdffdec223141fe8000a2f/GigaAM-Dev-Q8_0.gguf"
+)
+DEFAULT_GGUF_SHA256 = "058bf20a7e3ad2184b25178aa4ec00fcaf6f7622d4563641521d0e98f6b7448b"
+LEGACY_ONNX_FILES = ("model.onnx", "model.weights", "vocab.txt", "config.yaml")
 
 
 def sha256_file(path: Path) -> str:
@@ -221,6 +236,10 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
         "n_mels: 64\n",
         encoding="utf-8",
     )
+    stale_gguf = output_asr_dir / GGUF_FILENAME
+    if stale_gguf.is_file():
+        stale_gguf.unlink()
+        print(f"[asr] Removed stale {stale_gguf.name}")
 
     locs = verify_external_data_safe(dst_onnx)
 
@@ -246,39 +265,134 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
     )
 
 
-def download_silero_vad(output_vad_dir: Path, url: str, expected_sha256: str) -> Path:
-    """Download official MIT silero_vad.onnx and strictly verify SHA-256 before moving into place."""
-    output_vad_dir.mkdir(parents=True, exist_ok=True)
-    target = output_vad_dir / "silero_vad.onnx"
+def verify_expected_sha256(path: Path, expected_sha256: str, label: str) -> str:
+    """Require a non-empty expected digest and raise on any mismatch; returns actual digest."""
+    expected = expected_sha256.strip().lower()
+    if not expected:
+        raise ValueError(
+            f"SHA-256 verification is mandatory for {label}; refusing an empty expected digest"
+        )
+    actual = sha256_file(path)
+    if actual != expected:
+        raise RuntimeError(
+            f"SHA-256 mismatch for {label}: expected {expected}, got {actual}"
+        )
+    return actual
 
-    if target.is_file() and expected_sha256:
+
+def download_verified_file(
+    target: Path,
+    url: str,
+    expected_sha256: str,
+    label: str,
+    *,
+    tmp_prefix: str,
+    tmp_suffix: str,
+    timeout: int = 60,
+    remove_stale: tuple[str, ...] = (),
+    validator: Callable[[Path], None] | None = None,
+) -> Path:
+    """Download a file into target and strictly verify its SHA-256 before installing it."""
+    # Mandatory strict verification: never download/install without an expected digest.
+    expected = expected_sha256.strip().lower()
+    if not expected:
+        raise ValueError(
+            f"SHA-256 verification is mandatory for {label}; refusing an empty expected digest"
+        )
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_file():
         actual = sha256_file(target)
-        if actual == expected_sha256.lower():
-            print(f"[vad] Existing {target} matches expected SHA-256 {actual[:12]}...")
+        if actual == expected:
+            print(f"[{label}] Existing {target} matches expected SHA-256 {actual[:12]}...")
             return target
+        print(
+            f"[{label}] Existing {target} has SHA-256 {actual[:12]}... "
+            f"(expected {expected[:12]}...); re-downloading"
+        )
 
-    print(f"[vad] Downloading {url}...")
-    fd, tmp_name = tempfile.mkstemp(prefix="silero_vad_", suffix=".onnx.tmp", dir=str(output_vad_dir))
+    print(f"[{label}] Downloading {url}...")
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=tmp_prefix, suffix=tmp_suffix, dir=str(target.parent)
+    )
     os.close(fd)
     tmp_path = Path(tmp_name)
     try:
-        with urllib.request.urlopen(url, timeout=60) as resp, tmp_path.open("wb") as out:
+        with urllib.request.urlopen(url, timeout=timeout) as resp, tmp_path.open("wb") as out:
             shutil.copyfileobj(resp, out)
 
-        actual = sha256_file(tmp_path)
-        if expected_sha256 and actual != expected_sha256.lower():
-            raise RuntimeError(
-                f"SHA-256 mismatch for downloaded silero_vad.onnx: "
-                f"expected {expected_sha256.lower()}, got {actual}"
-            )
-        verify_external_data_safe(tmp_path)
+        actual = verify_expected_sha256(tmp_path, expected, label)
+        if validator is not None:
+            validator(tmp_path)
         tmp_path.replace(target)
-        print(f"[vad] Verified {target} (SHA-256 {actual[:12]}...)")
+        for stale_name in remove_stale:
+            stale = target.parent / stale_name
+            if stale.is_file():
+                stale.unlink()
+                print(f"[{label}] Removed stale {stale.name}")
+        print(f"[{label}] Verified {target} (SHA-256 {actual[:12]}...)")
         return target
     except Exception:
         if tmp_path.exists():
             tmp_path.unlink()
         raise
+
+
+def download_gguf(output_asr_dir: Path, url: str, expected_sha256: str) -> Path:
+    """Download GigaAM-Dev GGUF with mandatory strict SHA-256 verification."""
+    target = download_verified_file(
+        output_asr_dir / GGUF_FILENAME,
+        url,
+        expected_sha256,
+        "asr",
+        tmp_prefix="gigaam_dev_",
+        tmp_suffix=".gguf.tmp",
+        timeout=120,
+        remove_stale=LEGACY_ONNX_FILES,
+    )
+    with target.open("rb") as fh:
+        magic = fh.read(4)
+    if magic != b"GGUF":
+        raise RuntimeError(f"Downloaded {target.name} is not a GGUF file (magic={magic!r})")
+    return target
+
+
+def download_silero_vad(output_vad_dir: Path, url: str, expected_sha256: str) -> Path:
+    """Download official MIT silero_vad.onnx and strictly verify SHA-256 before moving into place."""
+    if not expected_sha256.strip():
+        # Preserve the documented escape hatch for local experiments, but keep
+        # the default release path strictly verified.
+        print("[vad] WARNING: empty --silero-sha256 skips digest verification")
+        output_vad_dir.mkdir(parents=True, exist_ok=True)
+        target = output_vad_dir / "silero_vad.onnx"
+        print(f"[vad] Downloading {url}...")
+        fd, tmp_name = tempfile.mkstemp(
+            prefix="silero_vad_", suffix=".onnx.tmp", dir=str(output_vad_dir)
+        )
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            with urllib.request.urlopen(url, timeout=60) as resp, tmp_path.open("wb") as out:
+                shutil.copyfileobj(resp, out)
+            verify_external_data_safe(tmp_path)
+            tmp_path.replace(target)
+            print(f"[vad] Saved {target} (digest check skipped)")
+            return target
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink()
+            raise
+
+    target = download_verified_file(
+        output_vad_dir / "silero_vad.onnx",
+        url,
+        expected_sha256,
+        "vad",
+        tmp_prefix="silero_vad_",
+        tmp_suffix=".onnx.tmp",
+        validator=verify_external_data_safe,
+    )
+    return target
 
 
 def write_sha256sums(output_dir: Path) -> Path:
@@ -296,8 +410,17 @@ def write_sha256sums(output_dir: Path) -> Path:
     return manifest
 
 
-def verify_sha256sums(output_dir: Path) -> None:
-    """Verify ONNX external_data safety and SHA256SUMS integrity under output_dir."""
+def verify_sha256sums(output_dir: Path, gguf_sha256: str = DEFAULT_GGUF_SHA256) -> None:
+    """Verify GGUF/ONNX model integrity and SHA256SUMS under output_dir."""
+    asr_gguf = output_dir / "asr" / GGUF_FILENAME
+    if asr_gguf.is_file():
+        actual = verify_expected_sha256(asr_gguf, gguf_sha256, "asr/GGUF")
+        with asr_gguf.open("rb") as fh:
+            magic = fh.read(4)
+        if magic != b"GGUF":
+            raise RuntimeError(f"{asr_gguf} is not a GGUF file (magic={magic!r})")
+        print(f"[verify] ASR GGUF OK ({actual[:12]}...)")
+
     asr_onnx = output_dir / "asr" / "model.onnx"
     if asr_onnx.is_file():
         locs = verify_external_data_safe(asr_onnx)
@@ -333,7 +456,7 @@ def verify_sha256sums(output_dir: Path) -> None:
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Clean-room export and SHA-256 verification of Push2Text offline ONNX models."
+        description="Clean-room download/export and SHA-256 verification of Push2Text offline models."
     )
     parser.add_argument(
         "--output-dir",
@@ -342,9 +465,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Destination directory containing asr/ and vad/ subdirectories (default: ./models)",
     )
     parser.add_argument(
+        "--gguf-url",
+        default=DEFAULT_GGUF_URL,
+        help="Pinned GigaAM-Dev-Q8_0.gguf download URL (desktop default)",
+    )
+    parser.add_argument(
+        "--gguf-sha256",
+        default=DEFAULT_GGUF_SHA256,
+        help="Mandatory expected SHA-256 digest of GigaAM-Dev-Q8_0.gguf",
+    )
+    parser.add_argument(
+        "--onnx-for-mobile",
+        action="store_true",
+        help="Export legacy GigaAM-v4 INT8 ONNX into asr/ for mobile builds instead of downloading the desktop GGUF",
+    )
+    parser.add_argument(
         "--model-name",
         default="v4_ctc",
-        help="Upstream GigaAM model identifier passed to gigaam.load_model (default: v4_ctc)",
+        help="Upstream GigaAM model identifier passed to gigaam.load_model for --onnx-for-mobile (default: v4_ctc)",
     )
     parser.add_argument(
         "--silero-url",
@@ -359,7 +497,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-asr",
         action="store_true",
-        help="Skip GigaAM-v4 ONNX export",
+        help="Skip ASR model preparation (GGUF download or --onnx-for-mobile export)",
     )
     parser.add_argument(
         "--skip-vad",
@@ -379,12 +517,15 @@ def main(argv: list[str] | None = None) -> int:
     output_dir: Path = args.output_dir
 
     if args.verify_only:
-        verify_sha256sums(output_dir)
+        verify_sha256sums(output_dir, args.gguf_sha256)
         return 0
 
     output_dir.mkdir(parents=True, exist_ok=True)
     if not args.skip_asr:
-        export_gigaam_int8(output_dir / "asr", args.model_name)
+        if args.onnx_for_mobile:
+            export_gigaam_int8(output_dir / "asr", args.model_name)
+        else:
+            download_gguf(output_dir / "asr", args.gguf_url, args.gguf_sha256)
     if not args.skip_vad:
         download_silero_vad(output_dir / "vad", args.silero_url, args.silero_sha256)
 

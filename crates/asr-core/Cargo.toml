@@ -7,10 +7,23 @@ authors.workspace = true
 repository.workspace = true
 description = "Offline CPU-only ASR and VAD pipeline core for Push2Text"
 
+[features]
+default = []
+# Desktop GGUF ASR backend via transcribe.cpp/ggml (CPU-only, static link).
+# Kept opt-in so mobile UniFFI builds continue to use the ONNX ASR pipeline.
+gguf = ["dep:transcribe-cpp"]
+
 [dependencies]
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-22"] }
 rustfft = "6.4.1"
 sha2 = "0.11.3"
+# default-features = false disables the crate's default `metal` feature so every
+# desktop target (including macOS) stays strictly CPU-only.
+transcribe-cpp = { version = "=0.6.0", default-features = false, optional = true }
 
 [dev-dependencies]
 hound = "3.5.1"
+
+[[example]]
+name = "transcribe_gguf_wav"
+required-features = ["gguf"]

@@ -8,6 +8,7 @@ pub enum AsrError {
     Io(std::io::Error),
     Ort(String),
     OrtLibraryNotFound(String),
+    Transcribe(String),
     InvalidModel(String),
     UnsafeExternalData(String),
     ChecksumMismatch {
@@ -25,6 +26,7 @@ impl fmt::Display for AsrError {
             Self::Io(err) => write!(f, "I/O error: {err}"),
             Self::Ort(msg) => write!(f, "ONNX Runtime error: {msg}"),
             Self::OrtLibraryNotFound(msg) => write!(f, "ONNX Runtime library not found: {msg}"),
+            Self::Transcribe(msg) => write!(f, "transcribe.cpp error: {msg}"),
             Self::InvalidModel(msg) => write!(f, "Invalid ONNX model: {msg}"),
             Self::UnsafeExternalData(msg) => write!(f, "Unsafe ONNX external_data reference: {msg}"),
             Self::ChecksumMismatch {

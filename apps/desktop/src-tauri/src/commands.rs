@@ -3,7 +3,9 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use asr_core::{sha256_file, validate_onnx_model, ReplacementRule};
+use asr_core::{
+    resolve_gguf_model_path, sha256_file, validate_onnx_model, ReplacementRule, GGUF_MODEL_SHA256,
+};
 use platform::{
     detect_display_server, probe_wayland_paste_tools, AudioInput, Autostart, DisplayServer,
     OsAutostart,
@@ -318,11 +320,11 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     };
     checks.push(mic_check);
 
-    // 2. GigaAM-v4 ONNX + external_data guard + SHA-256
+    // 2. GigaAM-Dev GGUF model + strict SHA-256 integrity
     let asr_label = if is_ru {
-        "Модель GigaAM-v4 (ONNX)"
+        "Модель GigaAM-Dev (GGUF)"
     } else {
-        "GigaAM-v4 Model (ONNX)"
+        "GigaAM-Dev Model (GGUF)"
     };
     let asr_check = if settings.model_dir.trim().is_empty() {
         DiagnosticCheck {
@@ -338,40 +340,72 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         }
     } else {
         let model_dir = Path::new(settings.model_dir.trim());
-        let model_onnx = model_dir.join("model.onnx");
-        match validate_onnx_model(&model_onnx, model_dir) {
-            Ok(locs) => {
-                let sha_prefix = sha256_file(&model_onnx)
-                    .map(|h| h.chars().take(12).collect::<String>())
-                    .unwrap_or_else(|_| "unknown".to_string());
-                let loaded = state.engine.lock().map(|g| g.is_some()).unwrap_or(false);
-                DiagnosticCheck {
-                    id: "asr".to_string(),
-                    label: asr_label.to_string(),
-                    status: if loaded { "ok" } else { "warn" }.to_string(),
-                    detail: if is_ru {
-                        format!(
-                            "ONNX guard OK (ext={}), SHA-256 {}…, сессия {}",
-                            locs.len(),
-                            sha_prefix,
-                            if loaded { "загружена" } else { "не активна" }
-                        )
-                    } else {
-                        format!(
-                            "ONNX guard OK (ext={}), SHA-256 {}…, session {}",
-                            locs.len(),
-                            sha_prefix,
-                            if loaded { "loaded" } else { "inactive" }
-                        )
-                    },
-                }
-            }
-            Err(e) => DiagnosticCheck {
+        let model_gguf = resolve_gguf_model_path(model_dir);
+        if !model_gguf.is_file() {
+            DiagnosticCheck {
                 id: "asr".to_string(),
                 label: asr_label.to_string(),
                 status: "error".to_string(),
-                detail: e.to_string(),
-            },
+                detail: if is_ru {
+                    format!("Файл GigaAM-Dev-Q8_0.gguf не найден в {}", model_dir.display())
+                } else {
+                    format!(
+                        "GigaAM-Dev-Q8_0.gguf not found in {}",
+                        model_dir.display()
+                    )
+                },
+            }
+        } else {
+            match sha256_file(&model_gguf) {
+                Ok(hash) => {
+                    let sha_prefix: String = hash.chars().take(12).collect();
+                    let hash_matches = hash.eq_ignore_ascii_case(GGUF_MODEL_SHA256);
+                    let loaded = state.engine.lock().map(|g| g.is_some()).unwrap_or(false);
+                    let status = if hash_matches {
+                        if loaded { "ok" } else { "warn" }
+                    } else {
+                        "error"
+                    };
+                    DiagnosticCheck {
+                        id: "asr".to_string(),
+                        label: asr_label.to_string(),
+                        status: status.to_string(),
+                        detail: if is_ru {
+                            if hash_matches {
+                                format!(
+                                    "GGUF OK, SHA-256 {}…, сессия {}",
+                                    sha_prefix,
+                                    if loaded { "загружена" } else { "не активна" }
+                                )
+                            } else {
+                                format!(
+                                    "SHA-256 {}… не совпадает с ожидаемым {}…",
+                                    sha_prefix,
+                                    &GGUF_MODEL_SHA256[..12]
+                                )
+                            }
+                        } else if hash_matches {
+                            format!(
+                                "GGUF OK, SHA-256 {}…, session {}",
+                                sha_prefix,
+                                if loaded { "loaded" } else { "inactive" }
+                            )
+                        } else {
+                            format!(
+                                "SHA-256 {}… does not match expected {}…",
+                                sha_prefix,
+                                &GGUF_MODEL_SHA256[..12]
+                            )
+                        },
+                    }
+                }
+                Err(e) => DiagnosticCheck {
+                    id: "asr".to_string(),
+                    label: asr_label.to_string(),
+                    status: "error".to_string(),
+                    detail: e.to_string(),
+                },
+            }
         }
     };
     checks.push(asr_check);

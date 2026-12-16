@@ -7,7 +7,7 @@ export function normalizeUiLang(raw: string | undefined | null): UiLang {
 export const TRANSLATIONS = {
   ru: {
     app: {
-      subtitle: "100% офлайн-диктовка (RU + EN) · GigaAM-v4 (CPU) · Ноль сетевых запросов",
+      subtitle: "100% офлайн-диктовка (RU + EN) · GigaAM-Dev (GGUF, CPU) · Ноль сетевых запросов",
       networkIsolated: "Сетевая изоляция активна",
       close: "Закрыть",
       loadingSettings: "Загрузка параметров…",
@@ -56,7 +56,7 @@ export const TRANSLATIONS = {
       allowMultilineHint: "(включите осторожно: в терминале \\n запускает команду)",
       modelsTitle: "Локальные файлы моделей (100% офлайн)",
       modelDirLabel:
-        "Папка модели GigaAM-v4 (RU + EN в одной модели: model.onnx, model.weights, vocab.txt)",
+        "Папка модели GigaAM-Dev (RU + EN в одной модели: GigaAM-Dev-Q8_0.gguf)",
       vadPathLabel: "Файл Silero VAD (silero_vad.onnx, опционально)",
       ortPathLabel: "Библиотека ONNX Runtime (если не рядом с бинарником)",
       ortPlaceholder: "Оставьте пустым для автопоиска или укажите путь к библиотеке",
@@ -106,7 +106,7 @@ export const TRANSLATIONS = {
       statsMs: "мс",
       longTextTipTitle: "Совет по длинным текстам:",
       longTextTipBody:
-        "для максимальной точности пунктуации и минимальной задержки рекомендуем диктовать фрагментами не длиннее 1–2 минут (оптимально по 1–3 предложения за раз). GigaAM-v4 понимает русский и английский в одной модели.",
+        "для максимальной точности пунктуации и минимальной задержки рекомендуем диктовать фрагментами не длиннее 1–2 минут (оптимально по 1–3 предложения за раз). GigaAM-Dev понимает русский и английский в одной модели.",
       guideTitle: "Краткое руководство по функциям",
       guideItems: [
         {
@@ -119,7 +119,7 @@ export const TRANSLATIONS = {
         },
         {
           title: "Русский и английский в одной модели",
-          body: "Модель GigaAM-v4 распознаёт и русский, и английский (включая смешанные фразы) без переключения моделей. Отдельно в Настройках выбирается только язык интерфейса (Авто / Русский / English).",
+          body: "Модель GigaAM-Dev распознаёт и русский, и английский (включая смешанные фразы) без переключения моделей. Отдельно в Настройках выбирается только язык интерфейса (Авто / Русский / English).",
         },
         {
           title: "Буфер обмена (текст и картинки)",
@@ -184,7 +184,7 @@ export const TRANSLATIONS = {
   },
   en: {
     app: {
-      subtitle: "100% offline dictation (RU + EN) · GigaAM-v4 (CPU) · Zero network requests",
+      subtitle: "100% offline dictation (RU + EN) · GigaAM-Dev (GGUF, CPU) · Zero network requests",
       networkIsolated: "Network isolation active",
       close: "Close",
       loadingSettings: "Loading settings…",
@@ -233,7 +233,7 @@ export const TRANSLATIONS = {
       allowMultilineHint: "(use carefully: \\n executes commands inside a terminal)",
       modelsTitle: "Local Model Files (100% Offline)",
       modelDirLabel:
-        "GigaAM-v4 model folder (bilingual RU + EN: model.onnx, model.weights, vocab.txt)",
+        "GigaAM-Dev model folder (bilingual RU + EN: GigaAM-Dev-Q8_0.gguf)",
       vadPathLabel: "Silero VAD file (silero_vad.onnx, optional)",
       ortPathLabel: "ONNX Runtime library (if not bundled next to executable)",
       ortPlaceholder: "Leave empty for auto-discovery or specify shared library path",
@@ -283,7 +283,7 @@ export const TRANSLATIONS = {
       statsMs: "ms",
       longTextTipTitle: "Tip for long dictations:",
       longTextTipBody:
-        "for best punctuation accuracy and lowest latency, dictate in segments up to 1–2 minutes (ideally 1–3 sentences at a time). GigaAM-v4 natively supports both English and Russian in a single model.",
+        "for best punctuation accuracy and lowest latency, dictate in segments up to 1–2 minutes (ideally 1–3 sentences at a time). GigaAM-Dev natively supports both English and Russian in a single model.",
       guideTitle: "Feature Guide",
       guideItems: [
         {
@@ -296,7 +296,7 @@ export const TRANSLATIONS = {
         },
         {
           title: "English & Russian in One Model",
-          body: "GigaAM-v4 handles English, Russian, and mixed phrases natively in a single model—no model switching needed. Only the UI language (Auto / Russian / English) is selected in Settings.",
+          body: "GigaAM-Dev handles English, Russian, and mixed phrases natively in a single model—no model switching needed. Only the UI language (Auto / Russian / English) is selected in Settings.",
         },
         {
           title: "Clipboard Safety (Text & Images)",

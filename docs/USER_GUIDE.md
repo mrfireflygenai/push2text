@@ -32,7 +32,7 @@ Click or right-click the **Push2Text** icon in your system tray:
 * **Push-to-Talk (default):** hold your shortcut, speak, and release — the recognized text is pasted at your cursor immediately.
 * **Toggle:** press once to start recording (a non-focus-stealing pill overlay shows live microphone volume), press again to stop and paste.
 * **Long dictations:** **Silero VAD** trims silence and automatically splits long speech at natural pauses. For best punctuation, dictate in segments up to 1–2 minutes.
-* **English & Russian in one model:** **GigaAM-v4** natively understands English, Russian, and mixed-language phrases without switching models.
+* **English & Russian in one model:** **GigaAM-Dev** natively understands English, Russian, and mixed-language phrases without switching models.
 
 ---
 
@@ -49,7 +49,7 @@ Click or right-click the **Push2Text** icon in your system tray:
 
 In the **Auto-Replace** tab, add rules like `recognized → replacement`:
 
-* **Whole utterance:** `GigaAM-v4` often adds a period after short phrases. When a rule matches the entire utterance, its trailing period is **stripped automatically**.
+* **Whole utterance:** `GigaAM-Dev` often adds a period after short phrases. When a rule matches the entire utterance, its trailing period is **stripped automatically**.
 * **“Strip trailing period” checkbox:** enable this on a rule when it often appears at the end of a longer sentence and you don't want a trailing period (for example, emails, commands, or URLs).
 
 ---
@@ -64,5 +64,5 @@ In the **Auto-Replace** tab, add rules like `recognized → replacement`:
 ## 7. Troubleshooting
 
 1. Open **Help & Diagnostics** and test your mic/model in the **Interactive Sandbox** without pasting into other apps.
-2. Check **Self-Diagnostics (Health Check)** for mic status, `GigaAM-v4` / `Silero VAD` integrity, hotkeys, and Linux Wayland tools (`wl-clipboard` + `ydotool`/`wtype`).
+2. Check **Self-Diagnostics (Health Check)** for mic status, `GigaAM-Dev` / `Silero VAD` integrity, hotkeys, and Linux Wayland tools (`wl-clipboard` + `ydotool`/`wtype`).
 3. Use **Copy Diagnostic Report** when filing a GitHub Issue — it contains only OS metadata, timings, and check statuses, strictly **excluding** dictated text and personal paths.

@@ -75,7 +75,7 @@ fn resolve_ort_dylib_path(explicit: Option<&Path>) -> Result<PathBuf, AsrError> 
     Ok(PathBuf::from(lib_name))
 }
 
-fn get_or_init_env(explicit_ort_lib: Option<&Path>) -> Result<Environment, AsrError> {
+pub(crate) fn get_or_init_env(explicit_ort_lib: Option<&Path>) -> Result<Environment, AsrError> {
     let mut guard = ORT_ENV
         .lock()
         .map_err(|_| AsrError::Ort("ORT environment mutex poisoned".to_string()))?;

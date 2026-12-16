@@ -279,7 +279,7 @@ export function SettingsTab({
               type="text"
               value={settings.model_dir}
               onChange={(e) => onChange({ ...settings, model_dir: e.target.value })}
-              placeholder="/path/to/gigaam-v4-onnx"
+              placeholder="/path/to/models/asr"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-slate-100 focus:border-sky-400 focus:outline-none"
             />
           </label>

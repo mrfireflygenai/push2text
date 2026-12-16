@@ -128,6 +128,7 @@ impl From<AsrError> for FfiAsrError {
             },
             AsrError::Ort(message) => Self::Ort { message },
             AsrError::OrtLibraryNotFound(message) => Self::OrtLibraryNotFound { message },
+            AsrError::Transcribe(message) => Self::InvalidModel { message },
             AsrError::InvalidModel(message) => Self::InvalidModel { message },
             AsrError::UnsafeExternalData(message) => Self::UnsafeExternalData { message },
             AsrError::ChecksumMismatch {

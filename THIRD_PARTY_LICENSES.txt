@@ -4,29 +4,41 @@ Push2Text — Third-Party Licenses and Attributions
 Push2Text bundles or utilizes the following open-source models and runtimes.
 Each component retains its original copyright notice and license terms:
 
-1. GigaAM-v4 (ASR Foundation Model)
+1. GigaAM-Dev GGUF (Desktop ASR Model)
+   Source: https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF
+   Model file: GigaAM-Dev-Q8_0.gguf (Q8_0 quantization, pinned revision)
+   Authors: alesha-pro (GGUF conversion/fine-tuning) and SaluteSpeech / SberDevices (ai-sage upstream base)
+   License: MIT License
+
+2. GigaAM-v4 (ASR Foundation Model / Mobile ONNX Base)
    Source: https://huggingface.co/ai-sage/GigaAM-v4
    Codebase: https://github.com/salute-developers/GigaAM
    Authors: SaluteSpeech / SberDevices (ai-sage)
    License: MIT License
 
-2. Silero VAD (Voice Activity Detection)
+3. Silero VAD (Voice Activity Detection)
    Source: https://github.com/snakers4/silero-vad
    Authors: Silero Team
    License: MIT License
 
-3. ONNX Runtime
+4. transcribe.cpp and ggml (Desktop GGUF ASR Runtime)
+   Source: https://github.com/handy-computer/transcribe.cpp
+   Bundled ggml: https://github.com/ggerganov/ggml
+   Authors: handy-computer / transcribe.cpp and ggml contributors
+   License: MIT License
+
+5. ONNX Runtime
    Source: https://github.com/microsoft/onnxruntime
    Copyright (c) Microsoft Corporation
    License: MIT License
 
-4. Mozilla UniFFI (Mobile FFI bindings)
+6. Mozilla UniFFI (Mobile FFI bindings)
    Source: https://github.com/mozilla/uniffi-rs
    Authors: Mozilla Corporation and contributors
    License: Mozilla Public License 2.0 (MPL-2.0)
 
 ----------------------------------------------------------------------
-MIT License (applicable to components 1-3 listed above):
+MIT License (applicable to components 1-5 listed above):
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

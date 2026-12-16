@@ -113,8 +113,12 @@ pub fn tray_strings(lang: UiLang) -> TrayStrings {
 
 pub fn err_model_dir_missing(lang: UiLang) -> String {
     match lang {
-        UiLang::Ru => "Не указана папка с моделью GigaAM-v4 (model.onnx)".to_string(),
-        UiLang::En => "GigaAM-v4 model folder (model.onnx) is not configured".to_string(),
+        UiLang::Ru => {
+            "Не указана папка с моделью GigaAM-Dev (GigaAM-Dev-Q8_0.gguf)".to_string()
+        }
+        UiLang::En => {
+            "GigaAM-Dev model folder (GigaAM-Dev-Q8_0.gguf) is not configured".to_string()
+        }
     }
 }
 

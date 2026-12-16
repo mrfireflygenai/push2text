@@ -21,14 +21,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Export clean-room GigaAM-v4 INT8 ONNX & download verified Silero VAD
+      - name: Download verified GigaAM-Dev GGUF & Silero VAD (strict SHA-256)
         run: |
-          python3 -m venv .export-venv
-          .export-venv/bin/python -m pip install --upgrade pip
-          .export-venv/bin/python -m pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          .export-venv/bin/python -m pip install --no-cache-dir "git+https://github.com/salute-developers/GigaAM.git"
-          .export-venv/bin/python scripts/export_models.py --output-dir models --model-name v4_ctc
-          .export-venv/bin/python scripts/export_models.py --output-dir models --verify-only
+          python3 scripts/export_models.py --output-dir models
+          python3 scripts/export_models.py --output-dir models --verify-only
 
       - name: Upload verified model bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -39,7 +35,7 @@ jobs:
 
   build-bundles:
     needs: [prepare-models]
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +84,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
+            cmake \
             libwebkit2gtk-4.1-dev \
             libgtk-3-dev \
             libayatana-appindicator3-dev \
@@ -95,6 +92,22 @@ jobs:
             libasound2-dev \
             libx11-dev \
             libxtst-dev
+
+      - name: Ensure CMake is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
+            choco install cmake --install-arguments="'ADD_CMAKE_TO_PATH=System'" -y
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          }
+          cmake --version
+
+      - name: Ensure CMake is available (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          command -v cmake >/dev/null || brew install cmake
+          cmake --version
 
       - name: Stage official ONNX Runtime shared library (Linux/macOS)
         if: runner.os != 'Windows'
@@ -168,7 +181,7 @@ jobs:
 
   build-arch:
     needs: [prepare-models, build-bundles]
-    timeout-minutes: 35
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
@@ -179,6 +192,7 @@ jobs:
             nodejs \
             npm \
             rust \
+            cmake \
             pkgconf \
             webkit2gtk-4.1 \
             gtk3 \

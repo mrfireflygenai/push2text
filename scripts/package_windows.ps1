@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
 Builds Push2Text Windows bundles (NSIS .exe and/or WiX .msi).
-By default bundles offline GigaAM-v4 + Silero VAD models and onnxruntime.dll into resources.
+By default bundles offline GigaAM-Dev GGUF + Silero VAD models and onnxruntime.dll into resources.
 Pass -Lite for a binary-only package.
 #>
 param(
@@ -58,10 +58,7 @@ try {
     $TauriArgs = @("build", "--bundles", $Bundles)
     if (-not $Lite) {
         $Required = @(
-            (Join-Path $ModelsDir "asr\model.onnx"),
-            (Join-Path $ModelsDir "asr\model.weights"),
-            (Join-Path $ModelsDir "asr\vocab.txt"),
-            (Join-Path $ModelsDir "asr\config.yaml"),
+            (Join-Path $ModelsDir "asr\GigaAM-Dev-Q8_0.gguf"),
             (Join-Path $ModelsDir "vad\silero_vad.onnx"),
             $OrtLib
         )
@@ -72,10 +69,7 @@ try {
         }
 
         $ResMap = @{
-            (Join-Path $ModelsDir "asr\model.onnx")   = "models/asr/model.onnx"
-            (Join-Path $ModelsDir "asr\model.weights") = "models/asr/model.weights"
-            (Join-Path $ModelsDir "asr\vocab.txt")     = "models/asr/vocab.txt"
-            (Join-Path $ModelsDir "asr\config.yaml")   = "models/asr/config.yaml"
+            (Join-Path $ModelsDir "asr\GigaAM-Dev-Q8_0.gguf") = "models/asr/GigaAM-Dev-Q8_0.gguf"
             (Join-Path $ModelsDir "vad\silero_vad.onnx") = "models/vad/silero_vad.onnx"
             $OrtLib                                   = "onnxruntime.dll"
             (Join-Path $RootDir "THIRD_PARTY_LICENSES.txt") = "THIRD_PARTY_LICENSES.txt"

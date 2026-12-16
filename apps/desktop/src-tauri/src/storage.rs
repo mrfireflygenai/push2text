@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use asr_core::ReplacementRule;
+use asr_core::{ReplacementRule, GGUF_MODEL_FILENAME};
 use directories::ProjectDirs;
 use platform::{HotkeyMode, PasteOptions};
 use serde::{Deserialize, Serialize};
@@ -133,7 +133,9 @@ pub fn load_settings(paths: &StoragePaths) -> AppSettings {
 
     // Allow environment variables or standard install paths to supply paths when empty or stale.
     let model_dir_valid = !settings.model_dir.trim().is_empty()
-        && Path::new(settings.model_dir.trim()).join("model.onnx").is_file();
+        && Path::new(settings.model_dir.trim())
+            .join(GGUF_MODEL_FILENAME)
+            .is_file();
     if !model_dir_valid {
         let discovered = discover_default_model_dir();
         if !discovered.is_empty() {
@@ -231,7 +233,7 @@ fn discover_model_dir_with(
 ) -> String {
     if let Some(val) = env_val {
         let trimmed = val.trim();
-        if !trimmed.is_empty() && Path::new(trimmed).join("model.onnx").is_file() {
+        if !trimmed.is_empty() && Path::new(trimmed).join(GGUF_MODEL_FILENAME).is_file() {
             return trimmed.to_string();
         }
     }
@@ -258,7 +260,7 @@ fn discover_model_dir_with(
     }
 
     for candidate in candidates {
-        if candidate.join("model.onnx").is_file() {
+        if candidate.join(GGUF_MODEL_FILENAME).is_file() {
             return candidate.to_string_lossy().into_owned();
         }
     }
@@ -416,10 +418,10 @@ mod tests {
         fs::create_dir_all(&vad_dir).unwrap();
         fs::create_dir_all(&ort_dir).unwrap();
 
-        let model_onnx = asr_dir.join("model.onnx");
+        let model_gguf = asr_dir.join(GGUF_MODEL_FILENAME);
         let vad_onnx = vad_dir.join("silero_vad.onnx");
         let ort_so = ort_dir.join("libonnxruntime.so");
-        fs::write(&model_onnx, b"dummy-asr").unwrap();
+        fs::write(&model_gguf, b"dummy-asr").unwrap();
         fs::write(&vad_onnx, b"dummy-vad").unwrap();
         fs::write(&ort_so, b"dummy-ort").unwrap();
 
@@ -475,7 +477,7 @@ mod tests {
         fs::create_dir_all(&mac_asr).unwrap();
         fs::create_dir_all(&mac_vad).unwrap();
         fs::create_dir_all(&mac_fw).unwrap();
-        fs::write(mac_asr.join("model.onnx"), b"mac-asr").unwrap();
+        fs::write(mac_asr.join(GGUF_MODEL_FILENAME), b"mac-asr").unwrap();
         fs::write(mac_vad.join("silero_vad.onnx"), b"mac-vad").unwrap();
         fs::write(mac_fw.join("libonnxruntime.dylib"), b"mac-ort").unwrap();
 
@@ -506,7 +508,7 @@ mod tests {
         let win_res = win_exe.join("resources");
         fs::create_dir_all(&win_asr).unwrap();
         fs::create_dir_all(&win_vad).unwrap();
-        fs::write(win_asr.join("model.onnx"), b"win-asr").unwrap();
+        fs::write(win_asr.join(GGUF_MODEL_FILENAME), b"win-asr").unwrap();
         fs::write(win_vad.join("silero_vad.onnx"), b"win-vad").unwrap();
         fs::write(win_res.join("onnxruntime.dll"), b"win-ort").unwrap();
 

@@ -1,6 +1,6 @@
 [package]
 name = "push2text-desktop"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "MIT"
 description = "Push2Text Desktop application (Tauri v2)"
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-asr-core = { path = "../../../crates/asr-core" }
+asr-core = { path = "../../../crates/asr-core", features = ["gguf"] }
 directories = "6.0"
 platform = { path = "../../../crates/platform" }
 serde = { version = "1", features = ["derive"] }
