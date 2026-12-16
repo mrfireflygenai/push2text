@@ -218,7 +218,7 @@ jobs:
       - name: Build Arch Linux package (push2text)
         run: |
           chown -R builder:builder "${GITHUB_WORKSPACE}"
-          su -s /bin/bash builder -c "cd '${GITHUB_WORKSPACE}' && HOME=/home/builder ./scripts/package_arch.sh --models-dir models --ort-lib arch-runtime/extracted/usr/lib/push2text/libonnxruntime.so --gst-plugin arch-runtime/extracted/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so --output-dir dist-artifacts"
+          su - builder -c "cd '${GITHUB_WORKSPACE}' && ./scripts/package_arch.sh --models-dir models --ort-lib arch-runtime/extracted/usr/lib/push2text/libonnxruntime.so --gst-plugin arch-runtime/extracted/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so --output-dir dist-artifacts"
 
       - name: Verify Arch package
         run: |
