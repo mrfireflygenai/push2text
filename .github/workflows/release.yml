@@ -166,8 +166,74 @@ jobs:
           name: push2text-bundle-${{ matrix.target }}
           path: dist-artifacts/
 
+  build-arch:
+    needs: [prepare-models, build-bundles]
+    timeout-minutes: 35
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Install Arch Linux build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git \
+            nodejs \
+            npm \
+            rust \
+            pkgconf \
+            webkit2gtk-4.1 \
+            gtk3 \
+            libayatana-appindicator \
+            librsvg \
+            alsa-lib \
+            libx11 \
+            libxtst
+          useradd -m -s /bin/bash builder
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Download verified model bundle
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: push2text-models
+          path: models
+
+      - name: Download Linux desktop bundle (runtime libraries)
+        uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: push2text-bundle-linux-amd64
+          path: linux-bundle
+
+      - name: Extract bundled ONNX Runtime and Tauri GStreamer plugin
+        run: |
+          mkdir -p arch-runtime/extracted
+          (
+            cd arch-runtime
+            ar x ../linux-bundle/Push2Text_*_amd64.deb
+            tar -xf data.tar.* -C extracted
+          )
+          test -f arch-runtime/extracted/usr/lib/push2text/libonnxruntime.so
+          test -f arch-runtime/extracted/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so
+
+      - name: Build Arch Linux package (push2text)
+        run: |
+          chown -R builder:builder "${GITHUB_WORKSPACE}"
+          su -s /bin/bash builder -c "cd '${GITHUB_WORKSPACE}' && HOME=/home/builder ./scripts/package_arch.sh --models-dir models --ort-lib arch-runtime/extracted/usr/lib/push2text/libonnxruntime.so --gst-plugin arch-runtime/extracted/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so --output-dir dist-artifacts"
+
+      - name: Verify Arch package
+        run: |
+          ls -lh dist-artifacts/*.pkg.tar.zst
+          pacman -Qip dist-artifacts/*.pkg.tar.zst
+          pacman -Qlp dist-artifacts/*.pkg.tar.zst >/dev/null
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: push2text-bundle-linux-arch
+          path: dist-artifacts/*.pkg.tar.zst
+
   publish-release:
-    needs: [build-bundles]
+    needs: [build-bundles, build-arch]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

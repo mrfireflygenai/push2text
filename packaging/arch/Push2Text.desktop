@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Push2Text
+Comment=100% offline zero-network voice-to-text dictation
+Comment[ru]=Полностью офлайн диктовка в текст без сетевых подключений
+Exec=push2text-desktop
+Icon=push2text-desktop
+Terminal=false
+Categories=Utility;
+StartupWMClass=push2text-desktop
+Keywords=dictation;speech;voice;text;offline;
+Keywords[ru]=диктовка;речь;голос;текст;офлайн;
