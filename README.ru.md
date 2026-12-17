@@ -2,13 +2,13 @@
 
 # Push2Text
 
-**100% офлайн-приложение для быстрой голосовой диктовки (русский и английский) без доступа к сети и без видеокарты (GPU) — на базе GigaAM-Dev (ONNX RNN-T через ONNX Runtime) и Silero VAD (CPU): качество GigaAM-Dev и быстрый CPU-инференс ONNX Runtime на любом обычном офисном ПК.**
+**100% офлайн-приложение для быстрой голосовой диктовки (русский и английский) без доступа к сети и без видеокарты (GPU) — на базе GigaAM-Dev (Q8_0 GGUF через `transcribe.cpp`/`ggml`) и Silero VAD (CPU), работает на любом обычном офисном ПК.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-## Скачать (`v0.3.1`)
+## Скачать (`v0.3.0`)
 
-Готовые автономные офлайн-установщики (всё включено: модель GigaAM-Dev ONNX RNN-T, Silero VAD и ONNX Runtime, с общим `SHA256SUMS.txt`) доступны на странице **[GitHub Releases](https://github.com/mrfireflygenai/push2text/releases/latest)**:
+Готовые автономные офлайн-установщики (всё включено: модель GigaAM-Dev GGUF, Silero VAD и ONNX Runtime, с общим `SHA256SUMS.txt`) доступны на странице **[GitHub Releases](https://github.com/mrfireflygenai/push2text/releases/latest)**:
 
 * **Windows (x64):** `.exe` (NSIS) и `.msi`
 * **Linux (amd64):** `.deb` и `.AppImage`
@@ -19,20 +19,20 @@
 
 * **Работает везде (только CPU + ноль сети):** быстро запускается на обычных офисных и бюджетных ПК (школы, клиники, госучреждения, бухгалтерии) без дискретной видеокарты и CUDA, а также в закрытых контурах без интернета. Один автономный установщик — без Python, `ffmpeg` и докачки моделей.
 * **Полная приватность и ноль сети:** ноль сетевых запросов, ноль телеметрии и облачных API. Сборка запрещает HTTP/TLS-крейты через [`deny.toml`](deny.toml), WebView защищён CSP `connect-src 'none'`, а для Linux доступен профиль [**AppArmor**](packaging/linux/apparmor-push2text) с `deny network`.
-* **Русский и английский в одной модели:** в desktop-сборках используется **GigaAM-Dev** (`encoder.int8.onnx` + `decoder.onnx` + `joint.onnx` RNN-T через ONNX Runtime, только CPU) с нативной пунктуацией, заглавными буквами и смешанной RU/EN-речью — без GPU и без переключения моделей. ONNX Runtime сохраняет качество распознавания GigaAM-Dev и возвращает высокую скорость CPU-инференса. В мобильных клавиатурах сохранён прежний ONNX CTC-путь.
+* **Русский и английский в одной модели:** в desktop-сборках используется **GigaAM-Dev** (`GigaAM-Dev-Q8_0.gguf`, только CPU через `transcribe.cpp`/`ggml`) с нативной пунктуацией, заглавными буквами и смешанной RU/EN-речью — без GPU и без переключения моделей. В мобильных клавиатурах сохранён ONNX-путь распознавания.
 * **Умная работа со звуком:** детектор речи **Silero VAD (ONNX)** обрезает тишину и разбивает длинную диктовку по паузам.
 * **Бережная работа с буфером обмена (текст и картинки):** режимы **Push-to-Talk** и **Toggle** на Windows, macOS и Linux (X11 + Wayland). Сохраняет и восстанавливает **текст и изображения (до 32 МБ)**, а на Windows исключает временную вставку из журнала `Win+V`.
 * **Только в трее и тихий автозапуск:** скрытие с панели задач по умолчанию (можно отключить в Настройках), тихий автозапуск с флагом `--minimized` сразу в трей и плавающий оверлей без перехвата фокуса.
 * **Умные автозамены и приватная история:** при совпадении правила со всей фразой финальная точка убирается автоматически (плюс чекбокс «Убирать точку в конце» для конца длинных фраз). Локальная история (`0600`) **отключена по умолчанию**.
 * **Двуязычный интерфейс:** полная поддержка **русского** и **английского** языков для интерфейса, меню трея и диагностики (`Авто` по локали ОС).
-* **Проверенные модели:** desktop-сборки скачивают набор GigaAM-Dev RNN-T ONNX (`encoder.int8.onnx`, `decoder.onnx`, `joint.onnx`, `vocab.txt`, `config.json`; MIT, `Valeriy-P/gigaam-dev-onnx`) с Hugging Face по закреплённой ревизии с обязательной строгой проверкой SHA-256 каждого файла и `silero_vad.onnx` из `snakers4/silero-vad` (MIT) через [`scripts/export_models.py`](scripts/export_models.py). Экспорт ONNX из `ai-sage/GigaAM-v4` для мобильных сборок по-прежнему доступен флагом `--onnx-for-mobile`.
+* **Проверенные модели:** desktop-сборки скачивают `GigaAM-Dev-Q8_0.gguf` (MIT, `GigaAM-Dev-GGUF`) с Hugging Face по закреплённой ревизии с обязательной строгой проверкой SHA-256 и `silero_vad.onnx` из `snakers4/silero-vad` (MIT) через [`scripts/export_models.py`](scripts/export_models.py). Экспорт ONNX из `ai-sage/GigaAM-v4` для мобильных сборок по-прежнему доступен флагом `--onnx-for-mobile`.
 
 ## Архитектура репозитория
 
 ```text
 push2text/
 ├── crates/
-│   ├── asr-core/        # Ядро ASR: GigaAM-Dev ONNX RNN-T (desktop) + ONNX Silero VAD и мобильный CTC-путь, опциональный GGUF, автозамены
+│   ├── asr-core/        # Ядро ASR: GGUF через transcribe.cpp/ggml (desktop) + ONNX Silero VAD и мобильный путь, автозамены
 │   ├── asr-ffi/         # UniFFI-биндинги поверх asr-core для Android (Kotlin) и iOS (Swift)
 │   └── platform/        # Кроссплатформенные адаптеры: PipeWire/CPAL, хоткеи, буфер обмена (текст + картинки), автозапуск
 ├── apps/
@@ -50,9 +50,9 @@ push2text/
 
 ## Использование на Windows, Linux и macOS
 
-* **Windows (10/11, x64):** автономные установщики `.exe` (NSIS) и `.msi` со встроенными GigaAM-Dev ONNX RNN-T, Silero VAD и `onnxruntime.dll`. Глобальные хоткеи (`GetAsyncKeyState`), вставка (`SendInput`), WASAPI (`cpal`) и тихий автозапуск `HKCU\...\Run` (`--minimized`).
-* **Linux (X11 и Wayland):** автономные пакеты `.deb`, `.AppImage` и Arch `.pkg.tar.zst` со встроенными GigaAM-Dev ONNX RNN-T, Silero VAD и ONNX Runtime. На X11 хоткеи и вставка (`Ctrl+V` / `Ctrl+Shift+V` в терминалах) работают «из коробки». На Wayland назначьте глобальный хоткей композитора на `push2text-desktop --toggle` (локальный Unix-сокет `$XDG_RUNTIME_DIR/push2text.sock`, права `0600`) и установите `wl-clipboard` + `ydotool` (или `wtype`).
-* **macOS (12+):** образ `.dmg` / `.app` со встроенными GigaAM-Dev ONNX RNN-T, Silero VAD и `libonnxruntime.dylib`. При первом запуске выдайте разрешения **Микрофон** и **Универсальный доступ (Accessibility)**.
+* **Windows (10/11, x64):** автономные установщики `.exe` (NSIS) и `.msi` со встроенными GigaAM-Dev GGUF, Silero VAD и `onnxruntime.dll`. Глобальные хоткеи (`GetAsyncKeyState`), вставка (`SendInput`), WASAPI (`cpal`) и тихий автозапуск `HKCU\...\Run` (`--minimized`).
+* **Linux (X11 и Wayland):** автономные пакеты `.deb`, `.AppImage` и Arch `.pkg.tar.zst` со встроенными GigaAM-Dev GGUF, Silero VAD и ONNX Runtime. На X11 хоткеи и вставка (`Ctrl+V` / `Ctrl+Shift+V` в терминалах) работают «из коробки». На Wayland назначьте глобальный хоткей композитора на `push2text-desktop --toggle` (локальный Unix-сокет `$XDG_RUNTIME_DIR/push2text.sock`, права `0600`) и установите `wl-clipboard` + `ydotool` (или `wtype`).
+* **macOS (12+):** образ `.dmg` / `.app` со встроенными GigaAM-Dev GGUF, Silero VAD и `libonnxruntime.dylib`. При первом запуске выдайте разрешения **Микрофон** и **Универсальный доступ (Accessibility)**.
 
 ## Сборка и проверка приватности
 
@@ -62,7 +62,7 @@ cargo test --workspace
 cargo test -p asr-core --features gguf
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 
-# 2. Загрузка закреплённого GigaAM-Dev ONNX RNN-T + Silero VAD со строгой проверкой SHA-256
+# 2. Загрузка закреплённого GigaAM-Dev GGUF + Silero VAD со строгой проверкой SHA-256
 python3 scripts/export_models.py --output-dir ./models
 
 # 3. Сборка автономных офлайн-пакетов .deb и .AppImage

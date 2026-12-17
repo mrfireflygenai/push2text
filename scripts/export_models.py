@@ -2,16 +2,15 @@
 """Clean-room model preparation and verification script for Push2Text (MIT).
 
 Reproducibly prepares desktop models by default:
-  1. GigaAM-Dev ONNX RNN-T ASR (MIT, Valeriy-P/gigaam-dev-onnx) from Hugging
-     Face at a pinned revision with mandatory strict SHA-256 verification:
-     encoder.int8.onnx, decoder.onnx, joint.onnx, vocab.txt, config.json.
+  1. GigaAM-Dev ASR GGUF (GigaAM-Dev-Q8_0.gguf, Q8_0) from
+     https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF with mandatory strict
+     SHA-256 verification (for transcribe.cpp/ggml on desktop).
   2. Silero VAD v5.1.2 (silero_vad.onnx) from https://github.com/snakers4/silero-vad
      with mandatory SHA-256 verification.
 
-Mobile keyboards still use the legacy ONNX CTC pipeline; pass
+Mobile keyboards still use the legacy ONNX ASR pipeline; pass
 ``--onnx-for-mobile`` to export GigaAM-v4 dynamic INT8 ONNX
-(model.onnx, model.weights, vocab.txt, config.yaml) instead of the desktop
-GigaAM-Dev RNN-T bundle.
+(model.onnx, model.weights, vocab.txt, config.yaml) instead of the GGUF.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ import argparse
 import contextlib
 import hashlib
 import inspect
-import json
 import os
 import shutil
 import sys
@@ -35,37 +33,14 @@ DEFAULT_SILERO_URL = (
 )
 DEFAULT_SILERO_SHA256 = "2623a2953f6ff3d2c1e61740c6cdb7168133479b267dfef114a4a3cc5bdd788f"
 
-# Pinned to Hugging Face revision a7f0ae4fc7f2d062db156ab7d4e5ba96663f8dfe.
-GIGAAM_DEV_ONNX_REVISION = "a7f0ae4fc7f2d062db156ab7d4e5ba96663f8dfe"
-GIGAAM_DEV_ONNX_BASE_URL = (
-    "https://huggingface.co/Valeriy-P/gigaam-dev-onnx/resolve/"
-    f"{GIGAAM_DEV_ONNX_REVISION}/"
+GGUF_FILENAME = "GigaAM-Dev-Q8_0.gguf"
+# Pinned to Hugging Face revision 102584fc3d286fb9bbfdffdec223141fe8000a2f.
+DEFAULT_GGUF_URL = (
+    "https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF/resolve/"
+    "102584fc3d286fb9bbfdffdec223141fe8000a2f/GigaAM-Dev-Q8_0.gguf"
 )
-GIGAAM_DEV_ONNX_FILES: tuple[tuple[str, str], ...] = (
-    (
-        "encoder.int8.onnx",
-        "7d9a91d04c996e65f18faeaf3e8d9290b0a9e0fe1a75585b3741c3bdb687eed9",
-    ),
-    (
-        "decoder.onnx",
-        "5e3b500594b98b787a0dcb3c81863ab41567cc3ea6c27ccc619f7063cd02af36",
-    ),
-    (
-        "joint.onnx",
-        "cfb85e0b0813825d0e6b29faa63fece0239e99c90fac5cb87f21cf0344c24445",
-    ),
-    (
-        "vocab.txt",
-        "4af4f59269ff664ea6a55838b12fa0cb5e07bd5e019202b4d38b3fbc9275e923",
-    ),
-    (
-        "config.json",
-        "24fff75ee57b1c33364279eb1187fdc3efe04cdfb4dfdd491dcfcafefacf7068",
-    ),
-)
-GIGAAM_DEV_ONNX_SHA256 = {name: digest for name, digest in GIGAAM_DEV_ONNX_FILES}
-STALE_DESKTOP_FILES = ("GigaAM-Dev-Q8_0.gguf", "model.onnx", "model.weights", "config.yaml")
-LEGACY_CTC_FILES = ("model.onnx", "model.weights", "config.yaml")
+DEFAULT_GGUF_SHA256 = "058bf20a7e3ad2184b25178aa4ec00fcaf6f7622d4563641521d0e98f6b7448b"
+LEGACY_ONNX_FILES = ("model.onnx", "model.weights", "vocab.txt", "config.yaml")
 
 
 def sha256_file(path: Path) -> str:
@@ -261,17 +236,10 @@ def export_gigaam_int8(output_asr_dir: Path, model_name: str) -> None:
         "n_mels: 64\n",
         encoding="utf-8",
     )
-    for stale_name in (
-        "GigaAM-Dev-Q8_0.gguf",
-        "encoder.int8.onnx",
-        "decoder.onnx",
-        "joint.onnx",
-        "config.json",
-    ):
-        stale = output_asr_dir / stale_name
-        if stale.is_file():
-            stale.unlink()
-            print(f"[asr] Removed stale {stale.name}")
+    stale_gguf = output_asr_dir / GGUF_FILENAME
+    if stale_gguf.is_file():
+        stale_gguf.unlink()
+        print(f"[asr] Removed stale {stale_gguf.name}")
 
     locs = verify_external_data_safe(dst_onnx)
 
@@ -370,49 +338,23 @@ def download_verified_file(
         raise
 
 
-def validate_gigaam_dev_onnx_file(path: Path) -> None:
-    """Validate a downloaded GigaAM-Dev ONNX RNN-T file beyond its SHA-256 digest."""
-    name = path.name
-    if name == "config.json":
-        cfg = json.loads(path.read_text(encoding="utf-8"))
-        if cfg.get("features_size", 64) != 64:
-            raise RuntimeError(f"Unsupported features_size in {path}: {cfg.get('features_size')}")
-        if cfg.get("subsampling_factor", 4) != 4:
-            raise RuntimeError(
-                f"Unsupported subsampling_factor in {path}: {cfg.get('subsampling_factor')}"
-            )
-        if not isinstance(cfg.get("max_tokens_per_step", 10), int):
-            raise RuntimeError(f"Invalid max_tokens_per_step in {path}")
-        return
-    if name == "vocab.txt":
-        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
-        if not any(ln.rsplit(" ", 1)[0] == "<blk>" for ln in lines):
-            raise RuntimeError(f"Vocabulary {path} is missing the <blk> blank token")
-        return
-    if name.endswith(".onnx"):
-        if path.stat().st_size == 0:
-            raise RuntimeError(f"Downloaded {path.name} is empty")
-
-
-def download_gigaam_dev_onnx(output_asr_dir: Path) -> None:
-    """Download GigaAM-Dev ONNX RNN-T bundle with mandatory strict SHA-256 verification."""
-    output_asr_dir.mkdir(parents=True, exist_ok=True)
-    for stale_name in STALE_DESKTOP_FILES:
-        stale = output_asr_dir / stale_name
-        if stale.is_file():
-            stale.unlink()
-            print(f"[asr] Removed stale {stale.name}")
-    for name, digest in GIGAAM_DEV_ONNX_FILES:
-        download_verified_file(
-            output_asr_dir / name,
-            GIGAAM_DEV_ONNX_BASE_URL + name,
-            digest,
-            f"asr/{name}",
-            tmp_prefix="gigaam_dev_",
-            tmp_suffix=".tmp",
-            timeout=180,
-            validator=validate_gigaam_dev_onnx_file,
-        )
+def download_gguf(output_asr_dir: Path, url: str, expected_sha256: str) -> Path:
+    """Download GigaAM-Dev GGUF with mandatory strict SHA-256 verification."""
+    target = download_verified_file(
+        output_asr_dir / GGUF_FILENAME,
+        url,
+        expected_sha256,
+        "asr",
+        tmp_prefix="gigaam_dev_",
+        tmp_suffix=".gguf.tmp",
+        timeout=120,
+        remove_stale=LEGACY_ONNX_FILES,
+    )
+    with target.open("rb") as fh:
+        magic = fh.read(4)
+    if magic != b"GGUF":
+        raise RuntimeError(f"Downloaded {target.name} is not a GGUF file (magic={magic!r})")
+    return target
 
 
 def download_silero_vad(output_vad_dir: Path, url: str, expected_sha256: str) -> Path:
@@ -468,28 +410,21 @@ def write_sha256sums(output_dir: Path) -> Path:
     return manifest
 
 
-def verify_sha256sums(output_dir: Path) -> None:
-    """Verify GigaAM-Dev ONNX RNN-T / mobile ONNX integrity and SHA256SUMS under output_dir."""
-    asr_dir = output_dir / "asr"
-    present_desktop = [name for name, _ in GIGAAM_DEV_ONNX_FILES if (asr_dir / name).is_file()]
-    if present_desktop:
-        missing = [
-            name for name, _ in GIGAAM_DEV_ONNX_FILES if not (asr_dir / name).is_file()
-        ]
-        if missing:
-            raise FileNotFoundError(
-                f"Incomplete GigaAM-Dev ONNX bundle in {asr_dir}; missing: {', '.join(missing)}"
-            )
-        for name, digest in GIGAAM_DEV_ONNX_FILES:
-            path = asr_dir / name
-            actual = verify_expected_sha256(path, digest, f"asr/{name}")
-            validate_gigaam_dev_onnx_file(path)
-            print(f"[verify] ASR {name} OK ({actual[:12]}...)")
+def verify_sha256sums(output_dir: Path, gguf_sha256: str = DEFAULT_GGUF_SHA256) -> None:
+    """Verify GGUF/ONNX model integrity and SHA256SUMS under output_dir."""
+    asr_gguf = output_dir / "asr" / GGUF_FILENAME
+    if asr_gguf.is_file():
+        actual = verify_expected_sha256(asr_gguf, gguf_sha256, "asr/GGUF")
+        with asr_gguf.open("rb") as fh:
+            magic = fh.read(4)
+        if magic != b"GGUF":
+            raise RuntimeError(f"{asr_gguf} is not a GGUF file (magic={magic!r})")
+        print(f"[verify] ASR GGUF OK ({actual[:12]}...)")
 
-    asr_onnx = asr_dir / "model.onnx"
+    asr_onnx = output_dir / "asr" / "model.onnx"
     if asr_onnx.is_file():
         locs = verify_external_data_safe(asr_onnx)
-        print(f"[verify] Mobile ASR ONNX external_data OK: {locs}")
+        print(f"[verify] ASR ONNX external_data OK: {locs}")
 
     vad_onnx = output_dir / "vad" / "silero_vad.onnx"
     if vad_onnx.is_file():
@@ -530,9 +465,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Destination directory containing asr/ and vad/ subdirectories (default: ./models)",
     )
     parser.add_argument(
+        "--gguf-url",
+        default=DEFAULT_GGUF_URL,
+        help="Pinned GigaAM-Dev-Q8_0.gguf download URL (desktop default)",
+    )
+    parser.add_argument(
+        "--gguf-sha256",
+        default=DEFAULT_GGUF_SHA256,
+        help="Mandatory expected SHA-256 digest of GigaAM-Dev-Q8_0.gguf",
+    )
+    parser.add_argument(
         "--onnx-for-mobile",
         action="store_true",
-        help="Export legacy GigaAM-v4 INT8 CTC ONNX into asr/ for mobile builds instead of downloading the desktop GigaAM-Dev ONNX RNN-T bundle",
+        help="Export legacy GigaAM-v4 INT8 ONNX into asr/ for mobile builds instead of downloading the desktop GGUF",
     )
     parser.add_argument(
         "--model-name",
@@ -552,7 +497,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--skip-asr",
         action="store_true",
-        help="Skip ASR model preparation (GigaAM-Dev ONNX download or --onnx-for-mobile export)",
+        help="Skip ASR model preparation (GGUF download or --onnx-for-mobile export)",
     )
     parser.add_argument(
         "--skip-vad",
@@ -572,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
     output_dir: Path = args.output_dir
 
     if args.verify_only:
-        verify_sha256sums(output_dir)
+        verify_sha256sums(output_dir, args.gguf_sha256)
         return 0
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -580,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.onnx_for_mobile:
             export_gigaam_int8(output_dir / "asr", args.model_name)
         else:
-            download_gigaam_dev_onnx(output_dir / "asr")
+            download_gguf(output_dir / "asr", args.gguf_url, args.gguf_sha256)
     if not args.skip_vad:
         download_silero_vad(output_dir / "vad", args.silero_url, args.silero_sha256)
 

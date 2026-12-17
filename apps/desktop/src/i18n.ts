@@ -7,7 +7,7 @@ export function normalizeUiLang(raw: string | undefined | null): UiLang {
 export const TRANSLATIONS = {
   ru: {
     app: {
-      subtitle: "100% офлайн-диктовка (RU + EN) · GigaAM-Dev (ONNX RNN-T, CPU) · Ноль сетевых запросов",
+      subtitle: "100% офлайн-диктовка (RU + EN) · GigaAM-Dev (GGUF, CPU) · Ноль сетевых запросов",
       networkIsolated: "Сетевая изоляция активна",
       close: "Закрыть",
       loadingSettings: "Загрузка параметров…",
@@ -56,7 +56,7 @@ export const TRANSLATIONS = {
       allowMultilineHint: "(включите осторожно: в терминале \\n запускает команду)",
       modelsTitle: "Локальные файлы моделей (100% офлайн)",
       modelDirLabel:
-        "Папка модели GigaAM-Dev (RU + EN в одной модели: encoder.int8.onnx, decoder.onnx, joint.onnx)",
+        "Папка модели GigaAM-Dev (RU + EN в одной модели: GigaAM-Dev-Q8_0.gguf)",
       vadPathLabel: "Файл Silero VAD (silero_vad.onnx, опционально)",
       ortPathLabel: "Библиотека ONNX Runtime (если не рядом с бинарником)",
       ortPlaceholder: "Оставьте пустым для автопоиска или укажите путь к библиотеке",
@@ -184,7 +184,7 @@ export const TRANSLATIONS = {
   },
   en: {
     app: {
-      subtitle: "100% offline dictation (RU + EN) · GigaAM-Dev (ONNX RNN-T, CPU) · Zero network requests",
+      subtitle: "100% offline dictation (RU + EN) · GigaAM-Dev (GGUF, CPU) · Zero network requests",
       networkIsolated: "Network isolation active",
       close: "Close",
       loadingSettings: "Loading settings…",
@@ -233,7 +233,7 @@ export const TRANSLATIONS = {
       allowMultilineHint: "(use carefully: \\n executes commands inside a terminal)",
       modelsTitle: "Local Model Files (100% Offline)",
       modelDirLabel:
-        "GigaAM-Dev model folder (bilingual RU + EN: encoder.int8.onnx, decoder.onnx, joint.onnx)",
+        "GigaAM-Dev model folder (bilingual RU + EN: GigaAM-Dev-Q8_0.gguf)",
       vadPathLabel: "Silero VAD file (silero_vad.onnx, optional)",
       ortPathLabel: "ONNX Runtime library (if not bundled next to executable)",
       ortPlaceholder: "Leave empty for auto-discovery or specify shared library path",
