@@ -6,7 +6,9 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use asr_core::{
-    GgufAsrConfig, GgufAsrEngine, ReplacementRule, TranscriptionResult, GGUF_MODEL_SHA256,
+    GigaamDevConfig, GigaamDevEngine, ReplacementRule, TranscriptionResult,
+    GIGAAM_DEV_CONFIG_SHA256, GIGAAM_DEV_DECODER_SHA256, GIGAAM_DEV_ENCODER_SHA256,
+    GIGAAM_DEV_JOINT_SHA256, GIGAAM_DEV_VOCAB_SHA256,
 };
 use platform::{
     play_feedback_tone, AudioInput, CpalAudioInput, HotkeyBackend, HotkeyEvent, SystemTextInjector,
@@ -65,7 +67,7 @@ pub struct AppState {
     pub paths: StoragePaths,
     pub settings: Mutex<AppSettings>,
     pub history: Mutex<Vec<HistoryEntry>>,
-    pub engine: Mutex<Option<GgufAsrEngine>>,
+    pub engine: Mutex<Option<GigaamDevEngine>>,
     pub audio: Mutex<CpalAudioInput>,
     pub injector: SystemTextInjector,
     pub hotkey: Mutex<X11HotkeyWatcher>,
@@ -166,16 +168,20 @@ impl AppState {
             Some(PathBuf::from(settings.ort_dylib_path.trim()))
         };
 
-        let cfg = GgufAsrConfig {
+        let cfg = GigaamDevConfig {
             model_dir: PathBuf::from(model_dir),
             vad_model_path,
             ort_dylib_path,
             intra_op_threads: settings.intra_op_threads,
-            expected_model_sha256: Some(GGUF_MODEL_SHA256.to_string()),
+            expected_encoder_sha256: Some(GIGAAM_DEV_ENCODER_SHA256.to_string()),
+            expected_decoder_sha256: Some(GIGAAM_DEV_DECODER_SHA256.to_string()),
+            expected_joint_sha256: Some(GIGAAM_DEV_JOINT_SHA256.to_string()),
+            expected_vocab_sha256: Some(GIGAAM_DEV_VOCAB_SHA256.to_string()),
+            expected_config_sha256: Some(GIGAAM_DEV_CONFIG_SHA256.to_string()),
             expected_vad_sha256: None,
         };
 
-        let new_engine = GgufAsrEngine::load(&cfg).map_err(|e| e.to_string())?;
+        let new_engine = GigaamDevEngine::load(&cfg).map_err(|e| e.to_string())?;
         let mut guard = self
             .engine
             .lock()
@@ -431,8 +437,7 @@ fn handle_stop_and_paste(app: &AppHandle, state: &AppState) {
                 res.text.chars().count()
             );
             if !res.text.is_empty() {
-                if let Err(err) = state.injector.inject_text(&res.text, &settings.paste_options())
-                {
+                if let Err(err) = state.injector.inject_text(&res.text, &settings.paste_options()) {
                     let msg = err.to_string();
                     state.set_last_error(Some(msg.clone()));
                     let _ = app.emit("dictation-error", msg);

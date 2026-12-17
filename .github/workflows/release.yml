@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Download verified GigaAM-Dev GGUF & Silero VAD (strict SHA-256)
+      - name: Download verified GigaAM-Dev ONNX RNN-T & Silero VAD (strict SHA-256)
         run: |
           python3 scripts/export_models.py --output-dir models
           python3 scripts/export_models.py --output-dir models --verify-only

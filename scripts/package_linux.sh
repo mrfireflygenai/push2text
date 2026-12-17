@@ -42,7 +42,7 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       cat <<'EOF'
 Usage: scripts/package_linux.sh [OPTIONS]
-  --models-dir DIR   Directory containing asr/ (GGUF) and vad/ models
+  --models-dir DIR   Directory containing asr/ (GigaAM-Dev ONNX RNN-T) and vad/ models
   --ort-lib PATH     Path to libonnxruntime.so
   --bundles LIST     Comma-separated Tauri bundles (default: deb,appimage)
   --lite             Build binary-only packages without bundling models/ORT
@@ -76,7 +76,11 @@ npm run build
 TAURI_ARGS=(build --bundles "${BUNDLES}")
 if [[ "${LITE_MODE}" -eq 0 ]]; then
   REQUIRED_FILES=(
-    "${MODELS_DIR}/asr/GigaAM-Dev-Q8_0.gguf"
+    "${MODELS_DIR}/asr/encoder.int8.onnx"
+    "${MODELS_DIR}/asr/decoder.onnx"
+    "${MODELS_DIR}/asr/joint.onnx"
+    "${MODELS_DIR}/asr/vocab.txt"
+    "${MODELS_DIR}/asr/config.json"
     "${MODELS_DIR}/vad/silero_vad.onnx"
     "${ORT_LIB}"
   )
@@ -96,7 +100,11 @@ from pathlib import Path
 
 out_path, models_dir, ort_lib, root_dir = sys.argv[1:5]
 files_map = {
-    "/usr/share/push2text/models/asr/GigaAM-Dev-Q8_0.gguf": str(Path(models_dir) / "asr/GigaAM-Dev-Q8_0.gguf"),
+    "/usr/share/push2text/models/asr/encoder.int8.onnx": str(Path(models_dir) / "asr/encoder.int8.onnx"),
+    "/usr/share/push2text/models/asr/decoder.onnx": str(Path(models_dir) / "asr/decoder.onnx"),
+    "/usr/share/push2text/models/asr/joint.onnx": str(Path(models_dir) / "asr/joint.onnx"),
+    "/usr/share/push2text/models/asr/vocab.txt": str(Path(models_dir) / "asr/vocab.txt"),
+    "/usr/share/push2text/models/asr/config.json": str(Path(models_dir) / "asr/config.json"),
     "/usr/share/push2text/models/vad/silero_vad.onnx": str(Path(models_dir) / "vad/silero_vad.onnx"),
     "/usr/lib/push2text/libonnxruntime.so": str(Path(ort_lib)),
     "/usr/share/doc/push2text/THIRD_PARTY_LICENSES.txt": str(Path(root_dir) / "THIRD_PARTY_LICENSES.txt"),

@@ -50,7 +50,7 @@ while [[ $# -gt 0 ]]; do
     -h|--help)
       cat <<'EOF'
 Usage: scripts/package_arch.sh [OPTIONS]
-  --models-dir DIR   Directory containing asr/ (GGUF) and vad/ models
+  --models-dir DIR   Directory containing asr/ (GigaAM-Dev ONNX RNN-T) and vad/ models
   --ort-lib PATH     Path to libonnxruntime.so
   --gst-plugin PATH  Path to Tauri's libgsttauriasset.so
   --pkgrel N         Arch package release number (default: 1)
@@ -85,7 +85,11 @@ mkdir -p "${OUTPUT_DIR}"
 OUTPUT_DIR="$(realpath -- "${OUTPUT_DIR}")"
 
 REQUIRED_FILES=(
-  "${MODELS_DIR}/asr/GigaAM-Dev-Q8_0.gguf"
+  "${MODELS_DIR}/asr/encoder.int8.onnx"
+  "${MODELS_DIR}/asr/decoder.onnx"
+  "${MODELS_DIR}/asr/joint.onnx"
+  "${MODELS_DIR}/asr/vocab.txt"
+  "${MODELS_DIR}/asr/config.json"
   "${MODELS_DIR}/vad/silero_vad.onnx"
   "${ORT_LIB}"
   "${GST_PLUGIN}"
@@ -130,7 +134,11 @@ install -Dm755 "${GST_PLUGIN}" \
   "${STAGE_DIR}/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so"
 
 for rel in \
-  asr/GigaAM-Dev-Q8_0.gguf \
+  asr/encoder.int8.onnx \
+  asr/decoder.onnx \
+  asr/joint.onnx \
+  asr/vocab.txt \
+  asr/config.json \
   vad/silero_vad.onnx; do
   install -Dm644 "${MODELS_DIR}/${rel}" "${STAGE_DIR}/usr/share/push2text/models/${rel}"
 done
@@ -157,7 +165,7 @@ cat > "${BUILD_DIR}/PKGBUILD" <<EOF
 pkgname=${PKGNAME}
 pkgver=${PKGVER}
 pkgrel=${PKGREL}
-pkgdesc="100% offline zero-network voice-to-text dictation (GigaAM-Dev GGUF + Silero VAD)"
+pkgdesc="100% offline zero-network voice-to-text dictation (GigaAM-Dev ONNX RNN-T + Silero VAD)"
 arch=('x86_64')
 url="https://github.com/mrfireflygenai/push2text"
 license=('MIT')

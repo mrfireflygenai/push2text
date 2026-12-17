@@ -28,7 +28,7 @@ built and published unchanged alongside the Arch Linux package.
 | `/usr/bin/push2text-desktop` | Main Tauri desktop binary (`--toggle`, `--minimized`, `--version`) |
 | `/usr/lib/push2text/libonnxruntime.so` | Bundled ONNX Runtime (auto-discovered by the app) |
 | `/usr/lib/Push2Text/gstreamer-1.0/libgsttauriasset.so` | Tauri asset GStreamer plugin |
-| `/usr/share/push2text/models/` | GigaAM-Dev GGUF (`asr/`) and Silero VAD (`vad/`) models |
+| `/usr/share/push2text/models/` | GigaAM-Dev ONNX RNN-T (`asr/`) and Silero VAD (`vad/`) models |
 | `/usr/share/applications/Push2Text.desktop` | Desktop entry |
 | `/usr/share/icons/hicolor/*/apps/push2text-desktop.png` | Application icons |
 | `/usr/share/licenses/push2text/` | `LICENSE` and `THIRD_PARTY_LICENSES.txt` |
@@ -58,14 +58,14 @@ Download `push2text-<pkgver>-<pkgrel>-x86_64.pkg.tar.zst` from the
 and verify it against the release `SHA256SUMS.txt`, then install:
 
 ```bash
-sudo pacman -U push2text-0.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U push2text-0.3.1-1-x86_64.pkg.tar.zst
 ```
 
-For example, for `v0.3.0`:
+For example, for `v0.3.1`:
 
 ```bash
-curl -LO https://github.com/mrfireflygenai/push2text/releases/download/v0.3.0/push2text-0.3.0-1-x86_64.pkg.tar.zst
-sudo pacman -U push2text-0.3.0-1-x86_64.pkg.tar.zst
+curl -LO https://github.com/mrfireflygenai/push2text/releases/download/v0.3.1/push2text-0.3.1-1-x86_64.pkg.tar.zst
+sudo pacman -U push2text-0.3.1-1-x86_64.pkg.tar.zst
 ```
 
 ## Build the Arch package locally
@@ -99,18 +99,18 @@ profile. The script reads the application version from
 From this directory on Arch Linux:
 
 ```bash
-# Build the package (downloads the official v0.3.0 release .deb and verifies SHA-256)
+# Build the package (downloads the official v0.3.1 release .deb and verifies SHA-256)
 makepkg -si
 
 # Or build only:
 makepkg
-sudo pacman -U push2text-bin-0.3.0-1-x86_64.pkg.tar.zst
+sudo pacman -U push2text-bin-0.3.1-1-x86_64.pkg.tar.zst
 ```
 
 The build downloads the official release artifact from:
 
 ```text
-https://github.com/mrfireflygenai/push2text/releases/download/v0.3.0/Push2Text_0.3.0_amd64.deb
+https://github.com/mrfireflygenai/push2text/releases/download/v0.3.1/Push2Text_0.3.1_amd64.deb
 ```
 
 To validate the metadata without building:
@@ -141,14 +141,14 @@ level while allowing local Unix sockets, audio, display and clipboard helpers.
 ```bash
 git init
 git add PKGBUILD .SRCINFO Push2Text.desktop
-git commit -m "Initial upload: push2text-bin 0.3.0-1"
+git commit -m "Initial upload: push2text-bin 0.3.1-1"
 git remote add aur ssh://aur@aur.archlinux.org/push2text-bin.git
 git push aur master
 ```
 
 ## Updating for a new release
 
-When upstream publishes a new tag (for example `v0.3.0`):
+When upstream publishes a new tag (for example `v0.3.1`):
 
 1. Update `pkgver` and `pkgrel=1` in `PKGBUILD` (the AUR `-bin` package).
 2. Update `provides=("push2text=${pkgver}")` and the version inside `source`
@@ -177,7 +177,7 @@ The release `.deb` checksum can be independently verified against
 `SHA256SUMS.txt` on the GitHub Release page:
 
 ```bash
-sha256sum Push2Text_0.3.0_amd64.deb
-grep Push2Text_0.3.0_amd64.deb SHA256SUMS.txt
+sha256sum Push2Text_0.3.1_amd64.deb
+grep Push2Text_0.3.1_amd64.deb SHA256SUMS.txt
 # 146708d34cd1003f0e945587d7b9730f2828a5306723e540ff74fc724de50452
 ```
