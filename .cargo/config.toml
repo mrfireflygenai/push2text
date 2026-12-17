@@ -1,0 +1,11 @@
+# Portable CPU codegen for the vendored transcribe.cpp/ggml backend.
+#
+# ggml defaults to GGML_NATIVE=ON, which compiles for the exact CPU of the
+# build host. CI runners (and dev machines) with AVX-512 therefore produce
+# binaries that die with SIGILL ("Illegal instruction") on consumer CPUs that
+# lack it. Disabling native tuning keeps ggml's portable x86-64 tier
+# (SSE4.2/AVX/AVX2/FMA/F16C, AVX-512 off) so release artifacts run on any
+# AVX2-capable CPU. Override with TRANSCRIBE_CMAKE_ARGS in the environment for
+# a machine-local build.
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"

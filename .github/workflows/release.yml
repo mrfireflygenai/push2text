@@ -152,6 +152,10 @@ jobs:
           cp apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage dist-artifacts/
           (cd dist-artifacts && sha256sum * > SHA256SUMS-linux.txt)
 
+      - name: Verify Linux binary is AVX-512-free
+        if: runner.os == 'Linux'
+        run: ./scripts/check_portable_binary.sh apps/desktop/src-tauri/target/release/push2text-desktop
+
       - name: Build self-contained Windows installers (.exe + .msi)
         if: runner.os == 'Windows'
         shell: pwsh
