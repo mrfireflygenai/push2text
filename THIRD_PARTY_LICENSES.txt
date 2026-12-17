@@ -4,10 +4,10 @@ Push2Text — Third-Party Licenses and Attributions
 Push2Text bundles or utilizes the following open-source models and runtimes.
 Each component retains its original copyright notice and license terms:
 
-1. GigaAM-Dev GGUF (Desktop ASR Model)
-   Source: https://huggingface.co/alesha-pro/GigaAM-Dev-GGUF
-   Model file: GigaAM-Dev-Q8_0.gguf (Q8_0 quantization, pinned revision)
-   Authors: alesha-pro (GGUF conversion/fine-tuning) and SaluteSpeech / SberDevices (ai-sage upstream base)
+1. GigaAM-Dev ONNX RNN-T (Desktop ASR Model)
+   Source: https://huggingface.co/Valeriy-P/gigaam-dev-onnx
+   Model files: encoder.int8.onnx, decoder.onnx, joint.onnx, vocab.txt, config.json (pinned revision)
+   Authors: Valeriy-P (ONNX conversion) and SaluteSpeech / SberDevices (ai-sage GigaAM-Dev / GigaAM-v4 upstream)
    License: MIT License
 
 2. GigaAM-v4 (ASR Foundation Model / Mobile ONNX Base)
@@ -21,7 +21,7 @@ Each component retains its original copyright notice and license terms:
    Authors: Silero Team
    License: MIT License
 
-4. transcribe.cpp and ggml (Desktop GGUF ASR Runtime)
+4. transcribe.cpp and ggml (optional source-only GGUF backend)
    Source: https://github.com/handy-computer/transcribe.cpp
    Bundled ggml: https://github.com/ggerganov/ggml
    Authors: handy-computer / transcribe.cpp and ggml contributors

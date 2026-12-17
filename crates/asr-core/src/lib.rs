@@ -5,17 +5,24 @@ pub mod error;
 pub mod features;
 #[cfg(feature = "gguf")]
 pub mod gguf;
+pub mod gigaam;
 pub mod onnx_guard;
 pub mod vad;
 pub mod vocab;
 
 pub use engine::{AsrConfig, AsrEngine};
 pub use error::AsrError;
+pub use features::{build_htk_mel_filterbank, MelExtractor, SAMPLE_RATE};
 #[cfg(feature = "gguf")]
 pub use gguf::{
     resolve_gguf_model_path, GgufAsrConfig, GgufAsrEngine, GGUF_MODEL_FILENAME, GGUF_MODEL_SHA256,
 };
-pub use features::{build_htk_mel_filterbank, MelExtractor, SAMPLE_RATE};
+pub use gigaam::{
+    GigaamDevConfig, GigaamDevEngine, GigaamDevVocab, GIGAAM_DEV_CONFIG_FILENAME,
+    GIGAAM_DEV_CONFIG_SHA256, GIGAAM_DEV_DECODER_FILENAME, GIGAAM_DEV_DECODER_SHA256,
+    GIGAAM_DEV_ENCODER_FILENAME, GIGAAM_DEV_ENCODER_SHA256, GIGAAM_DEV_JOINT_FILENAME,
+    GIGAAM_DEV_JOINT_SHA256, GIGAAM_DEV_VOCAB_FILENAME, GIGAAM_DEV_VOCAB_SHA256,
+};
 pub use onnx_guard::{
     is_safe_external_data_location, sha256_file, validate_onnx_model, verify_sha256,
 };
@@ -217,10 +224,7 @@ pub fn merge_chunk_texts(chunks: &[(String, bool)]) -> String {
     let mut words: Vec<String> = Vec::new();
 
     for (raw_text, overlapped_prev) in chunks {
-        let next_words: Vec<String> = raw_text
-            .split_whitespace()
-            .map(str::to_string)
-            .collect();
+        let next_words: Vec<String> = raw_text.split_whitespace().map(str::to_string).collect();
         if next_words.is_empty() {
             continue;
         }
@@ -254,7 +258,10 @@ pub fn merge_chunk_texts(chunks: &[(String, bool)]) -> String {
                 if let Some(last_kept) = words.last_mut() {
                     if last_kept.ends_with('.') || last_kept.ends_with(',') {
                         let next_seam = &next_words[matched_k - 1];
-                        if !next_seam.ends_with('.') && !next_seam.ends_with('!') && !next_seam.ends_with('?') {
+                        if !next_seam.ends_with('.')
+                            && !next_seam.ends_with('!')
+                            && !next_seam.ends_with('?')
+                        {
                             let stripped = last_kept.trim_end_matches(&['.', ','][..]).to_string();
                             *last_kept = stripped;
                         }
@@ -356,6 +363,9 @@ mod tests {
             ("Привет мир!".to_string(), false),
             ("Мир прекрасен.".to_string(), false),
         ];
-        assert_eq!(merge_chunk_texts(&pause_chunks), "Привет мир! Мир прекрасен.");
+        assert_eq!(
+            merge_chunk_texts(&pause_chunks),
+            "Привет мир! Мир прекрасен."
+        );
     }
 }

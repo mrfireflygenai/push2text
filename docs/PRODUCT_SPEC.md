@@ -152,9 +152,9 @@ flowchart LR
 * [x] **Фаза 0 — Подготовка среды и каркас `push2text`**
   * Установить Rust toolchain (`rustup`), `cargo-deny`, `cargo-audit`, системные пакеты для Tauri v2 и `cpal` на Ubuntu (`libwebkit2gtk-4.1-dev`, `libasound2-dev`, `libxdo-dev` и т.д.).
   * Создать чистый git-репозиторий `push2text` со структурой Cargo workspace (`crates/asr-core`, `crates/platform`, `apps/desktop`), файлами `deny.toml`, `SECURITY.md`, `LICENSE` (MIT) и `THIRD_PARTY_LICENSES.txt`.
-  * Подготовить воспроизводимый clean-room скрипт подготовки моделей (desktop `GigaAM-Dev-Q8_0.gguf` с проверкой SHA-256; ONNX-экспорт `GigaAM-v4` для mobile) и скачать официальный `silero_vad.onnx` (MIT) в сборочные ресурсы.
+  * Подготовить воспроизводимый clean-room скрипт подготовки моделей (desktop GigaAM-Dev ONNX RNN-T с проверкой SHA-256; ONNX-экспорт `GigaAM-v4` для mobile) и скачать официальный `silero_vad.onnx` (MIT) в сборочные ресурсы.
 * [x] **Фаза 1 — Ядро `crates/asr-core` и эталонные тесты**
-  * Реализовать загрузку `GigaAM-v4` (ONNX/mobile) и `silero_vad.onnx` через `ort`, HTK Mel-препроцессинг, VAD-чанкинг, CTC-декодер, словарь автозамен и protobuf-валидатор `external_data.location`; в v0.3.0 добавлен desktop GGUF-бэкенд через `transcribe.cpp`/`ggml`.
+  * Реализовать загрузку `GigaAM-v4` (ONNX/mobile) и `silero_vad.onnx` через `ort`, HTK Mel-препроцессинг, VAD-чанкинг, CTC-декодер, словарь автозамен и protobuf-валидатор `external_data.location`; в v0.3.0 добавлен desktop GGUF-бэкенд через `transcribe.cpp`/`ggml`, а в v0.3.1 desktop переведён на GigaAM-Dev ONNX RNN-T через ONNX Runtime (качество GigaAM-Dev + высокая скорость CPU-инференса).
   * Написать unit-тесты (включая блокировку path traversal в ONNX) и сверить точность, пунктуацию и скорость (RTF) с эталонной Python-реализацией на одних и тех же записях.
 * [x] **Фаза 2 — Рабочий Desktop MVP на Linux (X11)**
   * Реализовать `AudioInput`, `HotkeyBackend` (PTT + Toggle), `TextInjector` (санитизация `\r\n`, `Ctrl+Shift+V` в терминалах и безопасное восстановление буфера) и `Autostart`.
@@ -171,3 +171,5 @@ flowchart LR
 * [x] **Фаза 6 — Desktop GGUF ASR (v0.3.0):**
   * Desktop-сборки переведены с ONNX ASR на закреплённую `GigaAM-Dev-Q8_0.gguf` через `transcribe-cpp` 0.6.0 / `ggml` (feature `gguf`, CPU-only, статическая линковка, без Metal/CUDA/Vulkan); Silero VAD остался на ONNX Runtime.
   * CI и скрипт `scripts/export_models.py` скачивают GGUF с Hugging Face по закреплённой ревизии с обязательной строгой проверкой SHA-256; упаковочные скрипты и release workflow собирают бандлы с `GigaAM-Dev-Q8_0.gguf` + `silero_vad.onnx` + ONNX Runtime.
+* [x] **Фаза 6.1 — Desktop GigaAM-Dev ONNX RNN-T (v0.3.1):**
+  * Desktop-бэкенд переведён на GigaAM-Dev RNN-T ONNX (`Valeriy-P/gigaam-dev-onnx`) через ONNX Runtime: `encoder.int8.onnx` + `decoder.onnx` + `joint.onnx` + `vocab.txt` + `config.json`, жадный RNN-T декодер в `crates/asr-core/src/gigaam.rs`. Сохранено качество GigaAM-Dev и возвращена высокая скорость CPU-инференса (~37–42x realtime против ~30x у GGUF). Все пять файлов закреплены строгим SHA-256; GGUF-бэкенд остался опциональной source-only фичей.

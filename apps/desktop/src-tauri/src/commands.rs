@@ -4,7 +4,10 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use asr_core::{
-    resolve_gguf_model_path, sha256_file, validate_onnx_model, ReplacementRule, GGUF_MODEL_SHA256,
+    sha256_file, validate_onnx_model, ReplacementRule, GIGAAM_DEV_CONFIG_FILENAME,
+    GIGAAM_DEV_CONFIG_SHA256, GIGAAM_DEV_DECODER_FILENAME, GIGAAM_DEV_DECODER_SHA256,
+    GIGAAM_DEV_ENCODER_FILENAME, GIGAAM_DEV_ENCODER_SHA256, GIGAAM_DEV_JOINT_FILENAME,
+    GIGAAM_DEV_JOINT_SHA256, GIGAAM_DEV_VOCAB_FILENAME, GIGAAM_DEV_VOCAB_SHA256,
 };
 use platform::{
     detect_display_server, probe_wayland_paste_tools, AudioInput, Autostart, DisplayServer,
@@ -320,11 +323,11 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
     };
     checks.push(mic_check);
 
-    // 2. GigaAM-Dev GGUF model + strict SHA-256 integrity
+    // 2. GigaAM-Dev ONNX RNN-T model + strict SHA-256 integrity
     let asr_label = if is_ru {
-        "Модель GigaAM-Dev (GGUF)"
+        "Модель GigaAM-Dev (ONNX RNN-T)"
     } else {
-        "GigaAM-Dev Model (GGUF)"
+        "GigaAM-Dev Model (ONNX RNN-T)"
     };
     let asr_check = if settings.model_dir.trim().is_empty() {
         DiagnosticCheck {
@@ -340,70 +343,107 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
         }
     } else {
         let model_dir = Path::new(settings.model_dir.trim());
-        let model_gguf = resolve_gguf_model_path(model_dir);
-        if !model_gguf.is_file() {
+        let required = [
+            (GIGAAM_DEV_ENCODER_FILENAME, GIGAAM_DEV_ENCODER_SHA256),
+            (GIGAAM_DEV_DECODER_FILENAME, GIGAAM_DEV_DECODER_SHA256),
+            (GIGAAM_DEV_JOINT_FILENAME, GIGAAM_DEV_JOINT_SHA256),
+            (GIGAAM_DEV_VOCAB_FILENAME, GIGAAM_DEV_VOCAB_SHA256),
+            (GIGAAM_DEV_CONFIG_FILENAME, GIGAAM_DEV_CONFIG_SHA256),
+        ];
+        let missing: Vec<&str> = required
+            .iter()
+            .filter(|(name, _)| !model_dir.join(name).is_file())
+            .map(|(name, _)| *name)
+            .collect();
+        if !missing.is_empty() {
             DiagnosticCheck {
                 id: "asr".to_string(),
                 label: asr_label.to_string(),
                 status: "error".to_string(),
                 detail: if is_ru {
-                    format!("Файл GigaAM-Dev-Q8_0.gguf не найден в {}", model_dir.display())
+                    format!(
+                        "Не найдены файлы модели в {}: {}",
+                        model_dir.display(),
+                        missing.join(", ")
+                    )
                 } else {
                     format!(
-                        "GigaAM-Dev-Q8_0.gguf not found in {}",
-                        model_dir.display()
+                        "Model files not found in {}: {}",
+                        model_dir.display(),
+                        missing.join(", ")
                     )
                 },
             }
         } else {
-            match sha256_file(&model_gguf) {
-                Ok(hash) => {
-                    let sha_prefix: String = hash.chars().take(12).collect();
-                    let hash_matches = hash.eq_ignore_ascii_case(GGUF_MODEL_SHA256);
-                    let loaded = state.engine.lock().map(|g| g.is_some()).unwrap_or(false);
-                    let status = if hash_matches {
-                        if loaded { "ok" } else { "warn" }
-                    } else {
-                        "error"
-                    };
-                    DiagnosticCheck {
-                        id: "asr".to_string(),
-                        label: asr_label.to_string(),
-                        status: status.to_string(),
-                        detail: if is_ru {
-                            if hash_matches {
+            let mut hashes_ok = true;
+            let mut sha_prefix = String::new();
+            let mut error_detail = String::new();
+            for (name, expected) in required {
+                match sha256_file(&model_dir.join(name)) {
+                    Ok(hash) => {
+                        if sha_prefix.is_empty() {
+                            sha_prefix = hash.chars().take(12).collect();
+                        }
+                        if !hash.eq_ignore_ascii_case(expected) && error_detail.is_empty() {
+                            hashes_ok = false;
+                            let actual_prefix: String = hash.chars().take(12).collect();
+                            error_detail = if is_ru {
                                 format!(
-                                    "GGUF OK, SHA-256 {}…, сессия {}",
-                                    sha_prefix,
-                                    if loaded { "загружена" } else { "не активна" }
+                                    "SHA-256 {}… не совпадает с ожидаемым {}…",
+                                    actual_prefix,
+                                    &expected[..12]
                                 )
                             } else {
                                 format!(
-                                    "SHA-256 {}… не совпадает с ожидаемым {}…",
-                                    sha_prefix,
-                                    &GGUF_MODEL_SHA256[..12]
+                                    "SHA-256 {}… does not match expected {}…",
+                                    actual_prefix,
+                                    &expected[..12]
                                 )
-                            }
-                        } else if hash_matches {
-                            format!(
-                                "GGUF OK, SHA-256 {}…, session {}",
-                                sha_prefix,
-                                if loaded { "loaded" } else { "inactive" }
-                            )
-                        } else {
-                            format!(
-                                "SHA-256 {}… does not match expected {}…",
-                                sha_prefix,
-                                &GGUF_MODEL_SHA256[..12]
-                            )
-                        },
+                            };
+                        }
+                    }
+                    Err(e) => {
+                        hashes_ok = false;
+                        if error_detail.is_empty() {
+                            error_detail = e.to_string();
+                        }
                     }
                 }
-                Err(e) => DiagnosticCheck {
-                    id: "asr".to_string(),
-                    label: asr_label.to_string(),
-                    status: "error".to_string(),
-                    detail: e.to_string(),
+            }
+            let loaded = state.engine.lock().map(|g| g.is_some()).unwrap_or(false);
+            let status = if hashes_ok {
+                if loaded {
+                    "ok"
+                } else {
+                    "warn"
+                }
+            } else {
+                "error"
+            };
+            DiagnosticCheck {
+                id: "asr".to_string(),
+                label: asr_label.to_string(),
+                status: status.to_string(),
+                detail: if hashes_ok {
+                    if is_ru {
+                        format!(
+                            "ONNX OK, SHA-256 {}…, сессия {}",
+                            sha_prefix,
+                            if loaded {
+                                "загружена"
+                            } else {
+                                "не активна"
+                            }
+                        )
+                    } else {
+                        format!(
+                            "ONNX OK, SHA-256 {}…, session {}",
+                            sha_prefix,
+                            if loaded { "loaded" } else { "inactive" }
+                        )
+                    }
+                } else {
+                    error_detail
                 },
             }
         }
@@ -557,12 +597,20 @@ pub fn run_diagnostics(state: State<'_, AppState>) -> Result<DiagnosticsReport, 
             detail: if is_ru {
                 format!(
                     "wl-copy/wl-paste: {}, ввод: {driver}",
-                    if has_clip { "OK" } else { "не найдены (wl-clipboard)" }
+                    if has_clip {
+                        "OK"
+                    } else {
+                        "не найдены (wl-clipboard)"
+                    }
                 )
             } else {
                 format!(
                     "wl-copy/wl-paste: {}, input: {driver}",
-                    if has_clip { "OK" } else { "missing (wl-clipboard)" }
+                    if has_clip {
+                        "OK"
+                    } else {
+                        "missing (wl-clipboard)"
+                    }
                 )
             },
         });

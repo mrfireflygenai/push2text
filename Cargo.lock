@@ -115,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "asr-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "hound",
  "ort",
@@ -126,7 +126,7 @@ dependencies = [
 
 [[package]]
 name = "asr-ffi"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "asr-core",
  "uniffi",
@@ -1139,7 +1139,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "platform"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "arboard",
  "cpal",
